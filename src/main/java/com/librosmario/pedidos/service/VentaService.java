@@ -17,6 +17,7 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
 import com.librosmario.pedidos.entity.Cliente;
+import com.librosmario.pedidos.entity.CuentaProveedor;
 import com.librosmario.pedidos.entity.Venta;
 import com.librosmario.pedidos.entity.VentaItem;
 import com.librosmario.pedidos.exception.BadRequestException;
@@ -24,6 +25,7 @@ import com.librosmario.pedidos.exception.ResourceNotFoundException;
 import com.librosmario.pedidos.payload.VentaPorDiaDTO;
 import com.librosmario.pedidos.payload.VentaResumenDTO;
 import com.librosmario.pedidos.repository.ClienteRepository;
+import com.librosmario.pedidos.repository.CuentaProveedorRepository;
 import com.librosmario.pedidos.repository.VentaRepository;
 import com.librosmario.pedidos.repository.specifications.VentaSpecifications;
 
@@ -40,6 +42,9 @@ public class VentaService {
 
 	@Autowired
 	ClienteRepository clienteRepository;
+
+	@Autowired
+	CuentaProveedorRepository cuentaProveedorRepository;
 
 	/**
 	 * Records a sale. Everything about the money is decided here, not by the caller: the total is
@@ -61,6 +66,8 @@ public class VentaService {
 			item.setVenta(venta);
 			// A client-supplied id could otherwise re-point an existing line at this sale.
 			item.setId(null);
+			item.setFactura(null);
+			resolverCuentaProveedor(item);
 			total += item.getCantidad() * item.getPrecio();
 		}
 
@@ -85,6 +92,26 @@ public class VentaService {
 		}
 		return clienteRepository.findById(cliente.getId())
 				.orElseThrow(() -> new ResourceNotFoundException("Cliente", "id", cliente.getId()));
+	}
+
+	/**
+	 * Un item puede venir marcado con la cuenta de proveedor del libro que vendio (el proveedor
+	 * lo vende primero y lo factura despues). Si no trae margen propio, se completa con el
+	 * default de esa cuenta: el operador lo ve y lo puede cambiar antes de confirmar, y mas
+	 * adelante, cuando llegue la factura real, se puede corregir otra vez.
+	 */
+	private void resolverCuentaProveedor(VentaItem item) {
+		if (item.getCuentaProveedor() == null || item.getCuentaProveedor().getId() == null) {
+			item.setCuentaProveedor(null);
+			return;
+		}
+		CuentaProveedor managed = cuentaProveedorRepository.findById(item.getCuentaProveedor().getId())
+				.orElseThrow(() -> new ResourceNotFoundException("CuentaProveedor", "id",
+						item.getCuentaProveedor().getId()));
+		item.setCuentaProveedor(managed);
+		if (item.getMargenPct() == null) {
+			item.setMargenPct(managed.getMargen());
+		}
 	}
 
 	private void validarItem(VentaItem item) {

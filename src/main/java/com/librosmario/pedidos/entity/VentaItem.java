@@ -51,6 +51,32 @@ public class VentaItem {
 	@Column(name = "vi_precio")
 	private Double precio;
 
+	/**
+	 * Cuenta de proveedor a la que pertenece este libro, cuando es de una distribuidora que lo
+	 * vende primero y factura despues (vendemos, despues ella nos manda la lista, despues llega la
+	 * factura). Null para un libro de stock propio, que no pasa por este circuito.
+	 */
+	@ManyToOne
+	@JoinColumn(name = "vi_cuenta_proveedor_cp")
+	private CuentaProveedor cuentaProveedor;
+
+	/**
+	 * Porcentaje (0-100) que la libreria se queda de esta venta. Se completa con el default de
+	 * {@link #cuentaProveedor} al vender, pero sigue editable hasta que el item se asigna a una
+	 * factura real: el mismo proveedor factura distinto segun el libro, y solo se sabe el numero
+	 * exacto cuando llega la factura.
+	 */
+	@Column(name = "vi_margen")
+	private Double margenPct;
+
+	/**
+	 * Factura de la distribuidora que cubre esta venta. Null mientras esta pendiente de facturar.
+	 * Una vez asignada, el item queda fuera de la lista de pendientes -- nunca se borra.
+	 */
+	@ManyToOne
+	@JoinColumn(name = "vi_factura_fa")
+	private Factura factura;
+
 	public Integer getId() {
 		return id;
 	}
@@ -113,5 +139,44 @@ public class VentaItem {
 
 	public void setPrecio(Double precio) {
 		this.precio = precio;
+	}
+
+	public CuentaProveedor getCuentaProveedor() {
+		return cuentaProveedor;
+	}
+
+	public void setCuentaProveedor(CuentaProveedor cuentaProveedor) {
+		this.cuentaProveedor = cuentaProveedor;
+	}
+
+	public Double getMargenPct() {
+		return margenPct;
+	}
+
+	public void setMargenPct(Double margenPct) {
+		this.margenPct = margenPct;
+	}
+
+	public Factura getFactura() {
+		return factura;
+	}
+
+	public void setFactura(Factura factura) {
+		this.factura = factura;
+	}
+
+	/** Lo que la distribuidora le va a facturar por esta linea, con el margen que tenga asignado hoy. */
+	public double getMontoAFacturar() {
+		double cant = cantidad == null ? 0 : cantidad;
+		double prec = precio == null ? 0d : precio;
+		return cant * prec - getGanancia();
+	}
+
+	/** Lo que la libreria se queda de esta linea: el margen sobre el total vendido. */
+	public double getGanancia() {
+		double margen = margenPct == null ? 0d : margenPct;
+		double cant = cantidad == null ? 0 : cantidad;
+		double prec = precio == null ? 0d : precio;
+		return cant * prec * margen / 100d;
 	}
 }

@@ -7,6 +7,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
 import java.io.ByteArrayInputStream;
+import java.time.LocalDate;
 
 import org.apache.poi.ss.usermodel.Row;
 import org.apache.poi.ss.usermodel.Sheet;
@@ -70,8 +71,11 @@ public class VentaReporteTest {
 				+ "{\"isbn\":\"222\",\"libro\":\"Dos\",\"autor\":\"Autor B\",\"cantidad\":1,\"precio\":50.0}]}");
 		registrarVenta("{\"items\":[{\"isbn\":\"333\",\"libro\":\"Tres\",\"autor\":\"Autor C\",\"cantidad\":3,\"precio\":10.0}]}");
 
+		// Scoped to today: unscoped, findByAny also picks up the historical fixture ventas that
+		// data.sql seeds for the accounting tests (cierre de caja, cuentas de proveedor).
 		byte[] xlsx = mockMvc.perform(get("/ventas/reporte")
-				.header("Authorization", "Bearer " + adminToken))
+				.header("Authorization", "Bearer " + adminToken)
+				.param("fechaDesde", LocalDate.now().toString()))
 				.andExpect(status().isOk())
 				.andExpect(header().string("Content-Type",
 						"application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"))

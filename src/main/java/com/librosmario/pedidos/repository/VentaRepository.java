@@ -47,4 +47,14 @@ public interface VentaRepository extends JpaRepository<Venta, Integer>, JpaSpeci
 	@Query("SELECT coalesce(sum(i.cantidad), 0L) FROM Venta v JOIN v.items i"
 			+ " WHERE v.fecha >= :desde AND v.fecha <= :hasta")
 	Long unidadesVendidas(@Param("desde") LocalDateTime desde, @Param("hasta") LocalDateTime hasta);
+
+	/**
+	 * Lo vendido de mostrador (stock propio) en el rango, para el resultado del mes y el cierre
+	 * de caja: SUMA POR LINEA y no por ve_total, porque un mismo ticket puede mezclar un libro de
+	 * mostrador con uno de una cuenta de proveedor, y el de proveedor ya se cuenta aparte por su
+	 * margen (VentaItem.getGanancia()) -- sumarlo tambien aca lo contaria dos veces.
+	 */
+	@Query("SELECT coalesce(sum(i.cantidad * i.precio), 0D) FROM Venta v JOIN v.items i"
+			+ " WHERE v.fecha >= :desde AND v.fecha <= :hasta AND i.cuentaProveedor IS NULL")
+	Double totalVendidoMostrador(@Param("desde") LocalDateTime desde, @Param("hasta") LocalDateTime hasta);
 }

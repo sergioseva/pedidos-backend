@@ -219,7 +219,9 @@ public class RemitoControllerTest {
 				.param("parametro", "")
 				.param("tipo", "CONSIGNACION,RETIRO,VENTA_CONSIGNACION"))
 				.andExpect(status().isOk())
-				.andExpect(jsonPath("$.length()").value(3))
+				// 3 entregas (remitos 3,4,5) + la venta de 'Zz Comercio Cierre Test' de los
+				// fixtures de cierre de caja (remito 10).
+				.andExpect(jsonPath("$.length()").value(4))
 				.andExpect(jsonPath("$[?(@.re_tipo == 'DEVOLUCION')]").isEmpty());
 	}
 

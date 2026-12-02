@@ -41,15 +41,15 @@ public class Remito {
 	 @GeneratedValue(strategy=GenerationType.IDENTITY)
 	 @Column(name="re_remito_k")
 	 Integer re_remito_k;
-	 
+
 	 @Column(name="re_fecha")
 	 Date re_fecha;
-	 
+
 	 @ManyToOne(cascade= {CascadeType.PERSIST, CascadeType.MERGE,
 			 CascadeType.DETACH, CascadeType.REFRESH})
 	 @JoinColumn(name="re_distribuidora_ed")
-	 Distribuidora re_distribuidora_ed;	
-	 
+	 Distribuidora re_distribuidora_ed;
+
 	 /**
 	  * Destinatario de un remito de consignacion. Exactamente uno de {@code re_distribuidora_ed} y
 	  * {@code re_comercio_cm} esta seteado, segun {@link #re_tipo}.
@@ -63,7 +63,7 @@ public class Remito {
 	  * {@link #TIPO_DEVOLUCION} o {@link #TIPO_CONSIGNACION}. Los remitos anteriores a la
 	  * consignacion son todos devoluciones, de ahi el default.
 	  */
-	 @Column(name="re_tipo", length=20)
+	 @Column(name="re_tipo", length=40)
 	 String re_tipo = TIPO_DEVOLUCION;
 
 	 /**
@@ -76,7 +76,7 @@ public class Remito {
 
 	 @Column(name="re_observaciones")
 	 String re_observaciones;
-	 
+
 
 	@OneToMany(mappedBy = "ri_remito_re", cascade= {CascadeType.PERSIST, CascadeType.MERGE,
 			 CascadeType.DETACH, CascadeType.REFRESH})
@@ -89,7 +89,7 @@ public class Remito {
 	 */
 	@OneToOne(mappedBy = "rc_remito_re")
 	private Recibo recibo;
-		
+
 	 public String getRe_observaciones() {
 		return re_observaciones;
 	}
@@ -97,7 +97,7 @@ public class Remito {
 		this.re_observaciones = re_observaciones;
 	}
 
-	 
+
 	public List<RemitoItem> getItems() {
 		return items;
 	}

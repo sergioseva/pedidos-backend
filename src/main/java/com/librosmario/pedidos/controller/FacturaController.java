@@ -1,0 +1,72 @@
+package com.librosmario.pedidos.controller;
+
+import java.util.List;
+
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.http.HttpStatus;
+import org.springframework.http.ResponseEntity;
+import org.springframework.web.bind.annotation.DeleteMapping;
+import org.springframework.web.bind.annotation.GetMapping;
+import org.springframework.web.bind.annotation.PathVariable;
+import org.springframework.web.bind.annotation.PostMapping;
+import org.springframework.web.bind.annotation.RequestBody;
+import org.springframework.web.bind.annotation.RequestParam;
+import org.springframework.web.bind.annotation.RestController;
+
+import com.librosmario.pedidos.entity.Factura;
+import com.librosmario.pedidos.payload.AsignarFacturaDTO;
+import com.librosmario.pedidos.payload.FacturaRequestDTO;
+import com.librosmario.pedidos.payload.PendienteFacturarDTO;
+import com.librosmario.pedidos.service.FacturaService;
+
+/**
+ * Sin try/catch a proposito, como el resto de los controladores nuevos de contabilidad: las
+ * excepciones de negocio tienen su propio @ResponseStatus y envolverlas en un 500 lo taparia.
+ */
+@RestController
+public class FacturaController {
+
+	@Autowired
+	FacturaService service;
+
+	@GetMapping(value = "/facturas")
+	public ResponseEntity<List<Factura>> buscar(@RequestParam(required = false) Integer cuentaProveedorId) {
+		return ResponseEntity.ok(service.buscar(cuentaProveedorId));
+	}
+
+	@GetMapping(value = "/facturas/{id}")
+	public ResponseEntity<Factura> getById(@PathVariable Integer id) {
+		return ResponseEntity.ok(service.findById(id));
+	}
+
+	@PostMapping(value = "/facturas", consumes = {"application/json"})
+	public ResponseEntity<Factura> create(@RequestBody FacturaRequestDTO factura) {
+		return new ResponseEntity<>(service.create(factura), HttpStatus.CREATED);
+	}
+
+	@DeleteMapping(value = "/facturas/{id}")
+	public ResponseEntity<Void> delete(@PathVariable Integer id) {
+		service.delete(id);
+		return ResponseEntity.noContent().build();
+	}
+
+	@PostMapping(value = "/facturas/{id}/pagar")
+	public ResponseEntity<Void> marcarPagada(@PathVariable Integer id, @RequestParam String fechaPago) {
+		service.marcarPagada(id, fechaPago);
+		return ResponseEntity.noContent().build();
+	}
+
+	/** Lo vendido de una cuenta de proveedor que todavia no se asigno a ninguna factura. */
+	@GetMapping(value = "/facturas/pendientes")
+	public ResponseEntity<List<PendienteFacturarDTO>> pendientesDeFacturar(
+			@RequestParam(required = false) Integer cuentaProveedorId) {
+		return ResponseEntity.ok(service.pendientesDeFacturar(cuentaProveedorId));
+	}
+
+	/** Asigna items ya vendidos a una factura que llego, con margen corregido si corresponde. */
+	@PostMapping(value = "/facturas/{id}/asignar", consumes = {"application/json"})
+	public ResponseEntity<Void> asignar(@PathVariable Integer id, @RequestBody AsignarFacturaDTO pedido) {
+		service.asignar(id, pedido);
+		return ResponseEntity.noContent().build();
+	}
+}

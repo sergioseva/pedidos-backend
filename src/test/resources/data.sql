@@ -36,6 +36,13 @@ insert into cm_comercio(cm_comercio_k, cm_descripcion, cm_direccion, cm_contacto
 -- Sin comision cargada: el comercio paga precio de tapa completo.
 insert into cm_comercio(cm_comercio_k, cm_descripcion, cm_direccion, cm_contacto, cm_telefono, cm_cuit) values (2, 'Almacen Don Pedro', 'San Martin 250', 'Pedro', '03446-200200', '20-22222222-2');
 
+-- CuentaProveedor test data: el default de margen por distribuidora + titular que se completa
+-- en un VentaItem cuando el libro es de una distribuidora que factura despues de vendido.
+-- La cuenta 1 no distingue titular: el margen es el mismo para cualquiera que venda.
+insert into cp_cuenta_proveedor(cp_cuenta_proveedor_k, cp_distribuidora_ed, cp_titular, cp_margen, cp_activa) values (1, 1, NULL, 40.0, true);
+-- La cuenta 2 es la de Sergio con la distribuidora 2, con un margen distinto al de la cuenta 1.
+insert into cp_cuenta_proveedor(cp_cuenta_proveedor_k, cp_distribuidora_ed, cp_titular, cp_margen, cp_activa) values (2, 2, 'SERGIO', 45.0, true);
+
 -- Remito test data
 insert into re_remito(re_remito_k, re_fecha, re_tipo, re_distribuidora_ed, re_observaciones) values (1, '2025-01-15', 'DEVOLUCION', 1, 'Remito de prueba');
 insert into re_remito(re_remito_k, re_fecha, re_tipo, re_distribuidora_ed, re_observaciones) values (2, '2025-02-20', 'DEVOLUCION', 2, 'Segundo remito');
@@ -80,17 +87,62 @@ insert into cg_catalogo(cg_catalogo_k, cg_codigo_luongo, cg_descripcion, cg_auto
 -- Mismo ISBN que 'El Principito' en consignacion, para probar que se trae el precio del catalogo.
 insert into cg_catalogo(cg_catalogo_k, cg_codigo_luongo, cg_descripcion, cg_autor, cg_precio, cg_editorial, cg_isbn, cg_observaciones) values (5, 'LU005', 'El Principito', 'Saint-Exupery', 4000.0, 'Salamandra', '978-1234567890', 'infantil');
 
+-- Gasto test data: dos meses, para poder comparar uno contra el otro.
+insert into ga_gasto(ga_gasto_k, ga_fecha, ga_categoria, ga_monto, ga_detalle, ga_recurrente) values (1, '2025-11-05', 'SUELDOS', 850000.0, 'Sueldo de Marta - noviembre', true);
+insert into ga_gasto(ga_gasto_k, ga_fecha, ga_categoria, ga_monto, ga_detalle, ga_recurrente) values (2, '2025-11-10', 'ALQUILER', 420000.0, 'Alquiler local - noviembre', true);
+insert into ga_gasto(ga_gasto_k, ga_fecha, ga_categoria, ga_monto, ga_detalle, ga_recurrente) values (3, '2025-12-05', 'SUELDOS', 870000.0, 'Sueldo de Marta - diciembre', true);
+insert into ga_gasto(ga_gasto_k, ga_fecha, ga_categoria, ga_monto, ga_detalle, ga_recurrente) values (4, '2025-12-08', 'SERVICIOS', 192400.0, 'Luz e internet', false);
+insert into ga_gasto(ga_gasto_k, ga_fecha, ga_categoria, ga_monto, ga_detalle, ga_recurrente) values (5, '2025-12-12', 'FLETES', 58200.0, 'Envio de pedidos a Buenos Aires', false);
+
+-- MovimientoSocio test data: Natalia retiro de mas en noviembre y lo compenso en parte; a Gabriel
+-- se le debe lo que aporto. Sergio no tiene movimientos, para probar que igual aparece en saldos().
+insert into ms_movimiento_socio(ms_movimiento_socio_k, ms_fecha, ms_socio, ms_tipo, ms_monto, ms_detalle) values (1, '2025-11-05', 'NATALIA', 'RETIRO', -1800000.0, 'Retiro de la caja');
+insert into ms_movimiento_socio(ms_movimiento_socio_k, ms_fecha, ms_socio, ms_tipo, ms_monto, ms_detalle) values (2, '2025-11-20', 'NATALIA', 'COMPENSACION', 1000000.0, 'Compensa con la ganancia del mes');
+insert into ms_movimiento_socio(ms_movimiento_socio_k, ms_fecha, ms_socio, ms_tipo, ms_monto, ms_detalle) values (3, '2025-12-01', 'GABRIEL', 'APORTE', 297850.65, 'Gabriel paga el alquiler de Buenos Aires');
+
+-- Distribuidora, comercio y cuenta de proveedor dedicados a los test de cierre de caja / resultado
+-- del mes: una entidad propia, que no sea la 1 ni la 2, para no alterar los montos que otros
+-- tests ya dan por ciertos sobre esas.
+insert into ed_editorial(ed_editorial_k,ed_descripcion) values (3, 'Zz Distribuidora Cierre Test');
+insert into cm_comercio(cm_comercio_k, cm_descripcion, cm_comision) values (3, 'Zz Comercio Cierre Test', 20.0);
+insert into cp_cuenta_proveedor(cp_cuenta_proveedor_k, cp_distribuidora_ed, cp_titular, cp_margen, cp_activa) values (3, 3, NULL, 40.0, true);
+
+-- Remito de venta a ese comercio (diciembre), con su recibo: para probar el ingreso del mes y lo
+-- efectivamente cobrado. 3 x 1000 = 3000 de tapa, comision 20% congelada -> neto 2400.
+insert into re_remito(re_remito_k, re_fecha, re_tipo, re_comercio_cm, re_comision, re_observaciones) values (10, '2025-12-12', 'VENTA_CONSIGNACION', 3, 20.0, 'Venta de diciembre');
+insert into ri_remito_item(ri_remito_item_k, ri_remito_re, ri_cantidad, ri_nombre_libro, ri_precio) values (13, 10, 3, 'El Principito', 1000.0);
+insert into rc_recibo(rc_recibo_k, rc_remito_re, rc_fecha, rc_monto, rc_medio_pago) values (1, 10, '2025-12-13', 2400.0, 'Efectivo');
+
+-- Venta de un libro de esa cuenta de proveedor (diciembre): 2 x 2000 = 4000 de tapa, margen 40%
+-- -> nos quedamos con 1600 de ganancia, le vamos a facturar 2400. La factura ya llego y esta
+-- pagada el 15: eso es lo que sale de caja, no la venta en si.
+insert into ve_venta(ve_venta_k, ve_fecha, ve_total, ve_observaciones) values (1, '2025-12-14 10:00:00', 4000.0, 'Venta de diciembre (cuenta de proveedor)');
+insert into fa_factura(fa_factura_k, fa_cuenta_proveedor_cp, fa_numero, fa_fecha, fa_vencimiento, fa_monto, fa_pagada, fa_fecha_pago) values (1, 3, 'F-0001', '2025-12-14', '2026-01-14', 2400.0, true, '2025-12-15');
+insert into vi_venta_item(vi_venta_item_k, vi_venta_ve, vi_cantidad, vi_nombre_libro, vi_isbn, vi_precio, vi_cuenta_proveedor_cp, vi_margen, vi_factura_fa) values (1, 1, 2, 'Ficciones', '978-4444444444', 2000.0, 3, 40.0, 1);
+
+-- Venta pendiente de facturar de la cuenta 2 (Sergio, margen 45%): 2 x 1000 = 2000 de tapa, sin
+-- factura asignada todavia. Para el resumen de cuentas de proveedor y la lista de pendientes.
+insert into ve_venta(ve_venta_k, ve_fecha, ve_total, ve_observaciones) values (2, '2025-06-01 10:00:00', 2000.0, 'Venta cuenta 2 pendiente de facturar');
+insert into vi_venta_item(vi_venta_item_k, vi_venta_ve, vi_cantidad, vi_nombre_libro, vi_isbn, vi_precio, vi_cuenta_proveedor_cp, vi_margen) values (2, 2, 2, 'Martin Fierro (ed. Catapulta)', '978-6666666666', 1000.0, 2, 45.0);
+
 -- Reset identity counters after explicit ID inserts (required for H2 2.x)
 ALTER TABLE users ALTER COLUMN id RESTART WITH 10;
 ALTER TABLE roles ALTER COLUMN id RESTART WITH 10;
 ALTER TABLE ed_editorial ALTER COLUMN ed_editorial_k RESTART WITH 10;
 ALTER TABLE cm_comercio ALTER COLUMN cm_comercio_k RESTART WITH 10;
+ALTER TABLE cp_cuenta_proveedor ALTER COLUMN cp_cuenta_proveedor_k RESTART WITH 10;
+ALTER TABLE ga_gasto ALTER COLUMN ga_gasto_k RESTART WITH 10;
+ALTER TABLE ms_movimiento_socio ALTER COLUMN ms_movimiento_socio_k RESTART WITH 10;
 ALTER TABLE cl_cliente ALTER COLUMN cl_cliente_k RESTART WITH 10;
 ALTER TABLE pe_pedido ALTER COLUMN pe_pedido_k RESTART WITH 10;
 ALTER TABLE pi_pedido_item ALTER COLUMN pi_pedido_item_k RESTART WITH 10;
-ALTER TABLE re_remito ALTER COLUMN re_remito_k RESTART WITH 10;
-ALTER TABLE ri_remito_item ALTER COLUMN ri_remito_item_k RESTART WITH 10;
+ALTER TABLE re_remito ALTER COLUMN re_remito_k RESTART WITH 11;
+ALTER TABLE rc_recibo ALTER COLUMN rc_recibo_k RESTART WITH 10;
+ALTER TABLE ri_remito_item ALTER COLUMN ri_remito_item_k RESTART WITH 20;
 ALTER TABLE co_configuracion ALTER COLUMN co_configuracion_k RESTART WITH 10;
 ALTER TABLE cr_configuracion_remito ALTER COLUMN cr_configuracion_remito_k RESTART WITH 10;
 ALTER TABLE cg_catalogo ALTER COLUMN cg_catalogo_k RESTART WITH 10;
 ALTER TABLE pd_pedido_a_distribuidora ALTER COLUMN pd_pedido_a_distribuidora_k RESTART WITH 10;
+ALTER TABLE ve_venta ALTER COLUMN ve_venta_k RESTART WITH 10;
+ALTER TABLE vi_venta_item ALTER COLUMN vi_venta_item_k RESTART WITH 10;
+ALTER TABLE fa_factura ALTER COLUMN fa_factura_k RESTART WITH 10;

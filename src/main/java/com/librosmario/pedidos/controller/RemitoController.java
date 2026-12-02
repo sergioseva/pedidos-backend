@@ -116,11 +116,12 @@ public class RemitoController {
 		return new ResponseEntity<>(liquidacionService.liquidar(liquidacion), HttpStatus.CREATED);
 	}
 
-	/** Emite el recibo de un remito de venta que habia quedado impago. */
+	/** Emite el recibo de un remito de venta a un comercio que habia quedado impago. */
 	@PostMapping(value = "/remitos/{id}/recibo")
 	public ResponseEntity<Recibo> pagarRemito(@PathVariable Integer id,
 			@Param("medioPago") String medioPago) {
-		return new ResponseEntity<>(liquidacionService.pagarRemito(id, medioPago), HttpStatus.CREATED);
+		Recibo recibo = liquidacionService.pagarRemito(id, medioPago);
+		return new ResponseEntity<>(recibo, HttpStatus.CREATED);
 	}
 
 	@GetMapping(value = "/remitos/{id}/recibo")
