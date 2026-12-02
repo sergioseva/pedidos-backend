@@ -18,6 +18,7 @@ import org.springframework.transaction.annotation.Transactional;
 
 import com.librosmario.pedidos.entity.Cliente;
 import com.librosmario.pedidos.entity.CuentaProveedor;
+import com.librosmario.pedidos.entity.MedioPago;
 import com.librosmario.pedidos.entity.Venta;
 import com.librosmario.pedidos.entity.VentaItem;
 import com.librosmario.pedidos.exception.BadRequestException;
@@ -60,6 +61,9 @@ public class VentaService {
 	public Venta createVenta(Venta venta) {
 		if (venta.getItems() == null || venta.getItems().isEmpty()) {
 			throw new BadRequestException("La venta debe tener al menos un item");
+		}
+		if (venta.getMedioPago() == null || !MedioPago.VALORES.contains(venta.getMedioPago())) {
+			throw new BadRequestException("Medio de pago invalido: " + venta.getMedioPago());
 		}
 
 		venta.setCliente(resolverCliente(venta.getCliente()));

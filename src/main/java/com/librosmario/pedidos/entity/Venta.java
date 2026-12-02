@@ -46,6 +46,10 @@ public class Venta {
 	@Column(name = "ve_observaciones")
 	private String observaciones;
 
+	/** Uno de {@link MedioPago#VALORES}. Alimenta el resumen de Caja por medio de pago. */
+	@Column(name = "ve_medio_pago", length = 40)
+	private String medioPago;
+
 	/**
 	 * Who rang the sale up, denormalized so it survives the user being deleted. Not surfaced in the
 	 * UI yet, but recorded from the start: it costs nothing now and cannot be reconstructed later.
@@ -94,6 +98,14 @@ public class Venta {
 
 	public void setObservaciones(String observaciones) {
 		this.observaciones = observaciones;
+	}
+
+	public String getMedioPago() {
+		return medioPago;
+	}
+
+	public void setMedioPago(String medioPago) {
+		this.medioPago = medioPago;
 	}
 
 	public String getUsuario() {

@@ -78,7 +78,7 @@ public class CierreCajaControllerTest {
 		mockMvc.perform(post("/ventas")
 				.header("Authorization", "Bearer " + token)
 				.contentType(MediaType.APPLICATION_JSON)
-				.content("{\"items\":[{\"isbn\":\"999\",\"libro\":\"Libro de mostrador\","
+				.content("{\"medioPago\":\"EFECTIVO\",\"items\":[{\"isbn\":\"999\",\"libro\":\"Libro de mostrador\","
 						+ "\"cantidad\":2,\"precio\":25000.0}]}"))
 				.andExpect(status().isCreated());
 

@@ -57,4 +57,14 @@ public interface VentaRepository extends JpaRepository<Venta, Integer>, JpaSpeci
 	@Query("SELECT coalesce(sum(i.cantidad * i.precio), 0D) FROM Venta v JOIN v.items i"
 			+ " WHERE v.fecha >= :desde AND v.fecha <= :hasta AND i.cuentaProveedor IS NULL")
 	Double totalVendidoMostrador(@Param("desde") LocalDateTime desde, @Param("hasta") LocalDateTime hasta);
+
+	/** Lo vendido por un medio de pago puntual, para el resumen de Caja. No hay join, es seguro sumar ve_total. */
+	@Query("SELECT coalesce(sum(v.total), 0D) FROM Venta v"
+			+ " WHERE v.medioPago = :medioPago AND v.fecha >= :desde AND v.fecha <= :hasta")
+	Double totalPorMedioPago(@Param("medioPago") String medioPago, @Param("desde") LocalDateTime desde,
+			@Param("hasta") LocalDateTime hasta);
+
+	/** Las ventas del periodo, para el detalle de Caja: el resumen agrupa, esto lista una por una. */
+	@Query("SELECT v FROM Venta v WHERE v.fecha >= :desde AND v.fecha <= :hasta ORDER BY v.fecha DESC")
+	List<Venta> buscarEnRango(@Param("desde") LocalDateTime desde, @Param("hasta") LocalDateTime hasta);
 }

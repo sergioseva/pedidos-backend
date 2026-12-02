@@ -64,6 +64,14 @@ public class MovimientoSocio {
 	@Column(name="ms_detalle")
 	private String detalle;
 
+	/**
+	 * Uno de {@link MedioPago#VALORES}, solo en RETIRO y APORTE: son los dos tipos que mueven
+	 * plata real de la caja del negocio (ver la nota de clase de arriba). En COMPENSACION y
+	 * PAGO_POR_CUENTA_DE queda en null a proposito, los fuerza el servicio.
+	 */
+	@Column(name="ms_medio_pago", length=40)
+	private String medioPago;
+
 	/** Solo descriptivo (p.ej. "a nombre de Natalia" en un PAGO_POR_CUENTA_DE): no mueve otro saldo. */
 	@Column(name="ms_contraparte", length=20)
 	private String contraparte;
@@ -122,5 +130,13 @@ public class MovimientoSocio {
 
 	public void setContraparte(String contraparte) {
 		this.contraparte = contraparte;
+	}
+
+	public String getMedioPago() {
+		return medioPago;
+	}
+
+	public void setMedioPago(String medioPago) {
+		this.medioPago = medioPago;
 	}
 }

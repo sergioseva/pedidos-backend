@@ -60,7 +60,7 @@ public class FacturaControllerTest {
 		String response = mockMvc.perform(post("/ventas")
 				.header("Authorization", "Bearer " + token)
 				.contentType(MediaType.APPLICATION_JSON)
-				.content("{\"items\":[{\"isbn\":\"999\",\"libro\":\"Libro de proveedor\",\"cantidad\":" + cantidad
+				.content("{\"medioPago\":\"EFECTIVO\",\"items\":[{\"isbn\":\"999\",\"libro\":\"Libro de proveedor\",\"cantidad\":" + cantidad
 						+ ",\"precio\":" + precio + ",\"cuentaProveedor\":{\"id\":" + cuentaProveedorId + "}}]}"))
 				.andExpect(status().isCreated())
 				.andReturn().getResponse().getContentAsString();

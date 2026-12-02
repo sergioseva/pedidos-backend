@@ -52,6 +52,12 @@ public class MovimientoSocioControllerTest {
 				+ "\",\"monto\":" + monto + ",\"detalle\":\"test\"}";
 	}
 
+	/** Retiro y aporte son los dos tipos que mueven la caja, asi que son los unicos que piden medio de pago. */
+	private String movimientoDeCaja(String fecha, String socio, String tipo, double monto, String medioPago) {
+		return "{\"fecha\":\"" + fecha + "\",\"socio\":\"" + socio + "\",\"tipo\":\"" + tipo
+				+ "\",\"monto\":" + monto + ",\"medioPago\":\"" + medioPago + "\",\"detalle\":\"test\"}";
+	}
+
 	@Test
 	void getAllSinFiltroTraeTodo() throws Exception {
 		mockMvc.perform(get("/movimientossocio").header("Authorization", "Bearer " + token))
@@ -107,9 +113,10 @@ public class MovimientoSocioControllerTest {
 		mockMvc.perform(post("/movimientossocio")
 				.header("Authorization", "Bearer " + token)
 				.contentType(MediaType.APPLICATION_JSON)
-				.content(movimiento("2025-12-10", "SERGIO", "RETIRO", 50000.0)))
+				.content(movimientoDeCaja("2025-12-10", "SERGIO", "RETIRO", 50000.0, "EFECTIVO")))
 				.andExpect(status().isCreated())
-				.andExpect(jsonPath("$.monto").value(-50000.0));
+				.andExpect(jsonPath("$.monto").value(-50000.0))
+				.andExpect(jsonPath("$.medioPago").value("EFECTIVO"));
 	}
 
 	@Test
@@ -117,9 +124,29 @@ public class MovimientoSocioControllerTest {
 		mockMvc.perform(post("/movimientossocio")
 				.header("Authorization", "Bearer " + token)
 				.contentType(MediaType.APPLICATION_JSON)
-				.content(movimiento("2025-12-10", "SERGIO", "APORTE", 50000.0)))
+				.content(movimientoDeCaja("2025-12-10", "SERGIO", "APORTE", 50000.0, "TRANSFERENCIA_BBVA")))
 				.andExpect(status().isCreated())
-				.andExpect(jsonPath("$.monto").value(50000.0));
+				.andExpect(jsonPath("$.monto").value(50000.0))
+				.andExpect(jsonPath("$.medioPago").value("TRANSFERENCIA_BBVA"));
+	}
+
+	@Test
+	void unRetiroSinMedioDePagoEsRechazado() throws Exception {
+		mockMvc.perform(post("/movimientossocio")
+				.header("Authorization", "Bearer " + token)
+				.contentType(MediaType.APPLICATION_JSON)
+				.content(movimiento("2025-12-10", "SERGIO", "RETIRO", 50000.0)))
+				.andExpect(status().isBadRequest());
+	}
+
+	@Test
+	void unaCompensacionNoNecesitaMedioDePago() throws Exception {
+		mockMvc.perform(post("/movimientossocio")
+				.header("Authorization", "Bearer " + token)
+				.contentType(MediaType.APPLICATION_JSON)
+				.content(movimiento("2025-12-10", "SERGIO", "COMPENSACION", 50000.0)))
+				.andExpect(status().isCreated())
+				.andExpect(jsonPath("$.medioPago").doesNotExist());
 	}
 
 	@Test

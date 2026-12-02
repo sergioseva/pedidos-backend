@@ -13,6 +13,7 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
 import com.librosmario.pedidos.entity.Comercio;
+import com.librosmario.pedidos.entity.MedioPago;
 import com.librosmario.pedidos.entity.Recibo;
 import com.librosmario.pedidos.entity.Remito;
 import com.librosmario.pedidos.entity.RemitoItem;
@@ -85,6 +86,7 @@ public class LiquidacionConsignacionService {
 			totalTapa = venta.getTotal();
 			neto = venta.getNetoAPagar();
 			if (liquidacion.isRegistrarPago()) {
+				validarMedioPago(liquidacion.getMedioPago());
 				reciboId = emitirRecibo(venta, neto, liquidacion.getMedioPago()).getRc_recibo_k();
 			}
 		}
@@ -115,7 +117,18 @@ public class LiquidacionConsignacionService {
 		if (reciboRepository.findByRemitoId(remitoId).isPresent()) {
 			throw new BadRequestException("El remito ya tiene un recibo emitido");
 		}
+		validarMedioPago(medioPago);
 		return emitirRecibo(remito, remito.getNetoAPagar(), medioPago);
+	}
+
+	/**
+	 * Mismo cierre que en Venta: el medio de pago tiene que ser uno de los que despues sabe
+	 * agrupar el resumen de Caja, si no un cobro de consignacion quedaria afuera del resumen.
+	 */
+	private void validarMedioPago(String medioPago) {
+		if (medioPago == null || !MedioPago.VALORES.contains(medioPago)) {
+			throw new BadRequestException("Medio de pago invalido: " + medioPago);
+		}
 	}
 
 	private Recibo emitirRecibo(Remito remito, double monto, String medioPago) {

@@ -103,7 +103,7 @@ public class LiquidacionConsignacionTest {
 
 	@Test
 	void registrarPagoEmiteElRecibo() throws Exception {
-		liquidar("{\"comercioId\":1,\"registrarPago\":true,\"medioPago\":\"Efectivo\",\"lineas\":[{"
+		liquidar("{\"comercioId\":1,\"registrarPago\":true,\"medioPago\":\"EFECTIVO\",\"lineas\":[{"
 				+ "\"isbn\":\"978-1234567890\",\"nombreLibro\":\"El Principito\",\"precio\":1000.0,"
 				+ "\"cantidadVendida\":5,\"cantidadDevuelta\":0}]}")
 				.andExpect(status().isCreated())
@@ -395,12 +395,12 @@ public class LiquidacionConsignacionTest {
 				.andExpect(jsonPath("$.recibo").doesNotExist());
 
 		mockMvc.perform(post("/remitos/" + ventaId + "/recibo")
-				.header("Authorization", "Bearer " + token).param("medioPago", "Efectivo"))
+				.header("Authorization", "Bearer " + token).param("medioPago", "EFECTIVO"))
 				.andExpect(status().isCreated());
 
 		mockMvc.perform(get("/remitos/" + ventaId).header("Authorization", "Bearer " + token))
 				.andExpect(jsonPath("$.pagado").value(true))
-				.andExpect(jsonPath("$.recibo.rc_medio_pago").value("Efectivo"))
+				.andExpect(jsonPath("$.recibo.rc_medio_pago").value("EFECTIVO"))
 				.andExpect(jsonPath("$.recibo.rc_monto").value(2400.0));
 	}
 
@@ -426,10 +426,10 @@ public class LiquidacionConsignacionTest {
 
 		mockMvc.perform(post("/remitos/" + remitoVentaId + "/recibo")
 				.header("Authorization", "Bearer " + token)
-				.param("medioPago", "Transferencia"))
+				.param("medioPago", "TRANSFERENCIA_BBVA"))
 				.andExpect(status().isCreated())
 				.andExpect(jsonPath("$.rc_monto").value(4000.0))
-				.andExpect(jsonPath("$.rc_medio_pago").value("Transferencia"));
+				.andExpect(jsonPath("$.rc_medio_pago").value("TRANSFERENCIA_BBVA"));
 	}
 
 	@Test
@@ -438,10 +438,10 @@ public class LiquidacionConsignacionTest {
 		String remitoVentaId = respuesta.replaceAll(".*\"remitoVentaId\":(\\d+).*", "$1");
 
 		mockMvc.perform(post("/remitos/" + remitoVentaId + "/recibo")
-				.header("Authorization", "Bearer " + token).param("medioPago", "Efectivo"))
+				.header("Authorization", "Bearer " + token).param("medioPago", "EFECTIVO"))
 				.andExpect(status().isCreated());
 		mockMvc.perform(post("/remitos/" + remitoVentaId + "/recibo")
-				.header("Authorization", "Bearer " + token).param("medioPago", "Efectivo"))
+				.header("Authorization", "Bearer " + token).param("medioPago", "EFECTIVO"))
 				.andExpect(status().isBadRequest());
 	}
 
@@ -449,7 +449,7 @@ public class LiquidacionConsignacionTest {
 	@Test
 	void noSePuedeEmitirReciboDeUnRemitoQueNoEsDeVenta() throws Exception {
 		mockMvc.perform(post("/remitos/1/recibo")
-				.header("Authorization", "Bearer " + token).param("medioPago", "Efectivo"))
+				.header("Authorization", "Bearer " + token).param("medioPago", "EFECTIVO"))
 				.andExpect(status().isBadRequest());
 	}
 
@@ -469,7 +469,7 @@ public class LiquidacionConsignacionTest {
 
 	@Test
 	void ventasSinPagarNoIncluyeLasYaCobradas() throws Exception {
-		String respuesta = liquidar("{\"comercioId\":1,\"registrarPago\":true,\"medioPago\":\"Efectivo\",\"lineas\":[{"
+		String respuesta = liquidar("{\"comercioId\":1,\"registrarPago\":true,\"medioPago\":\"EFECTIVO\",\"lineas\":[{"
 				+ "\"isbn\":\"978-1234567890\",\"nombreLibro\":\"El Principito\",\"precio\":1000.0,"
 				+ "\"cantidadVendida\":3,\"cantidadDevuelta\":0}]}")
 				.andExpect(status().isCreated())

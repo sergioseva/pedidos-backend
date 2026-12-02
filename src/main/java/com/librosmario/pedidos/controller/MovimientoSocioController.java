@@ -14,6 +14,7 @@ import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RestController;
 
 import com.librosmario.pedidos.entity.MovimientoSocio;
+import com.librosmario.pedidos.payload.MovimientoSocioRequestDTO;
 import com.librosmario.pedidos.payload.SaldoSocioDTO;
 import com.librosmario.pedidos.service.MovimientoSocioService;
 
@@ -44,7 +45,7 @@ public class MovimientoSocioController {
 
 	/** Sin try/catch: un socio, tipo o monto invalido tiene que llegar como 400, no como 500. */
 	@PostMapping(value = "/movimientossocio", consumes = {"application/json"})
-	public ResponseEntity<MovimientoSocio> create(@RequestBody MovimientoSocio movimiento) {
+	public ResponseEntity<MovimientoSocio> create(@RequestBody MovimientoSocioRequestDTO movimiento) {
 		return new ResponseEntity<>(service.create(movimiento), HttpStatus.CREATED);
 	}
 

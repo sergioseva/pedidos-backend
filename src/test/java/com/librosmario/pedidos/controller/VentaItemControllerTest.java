@@ -54,7 +54,7 @@ public class VentaItemControllerTest {
 		String response = mockMvc.perform(post("/ventas")
 				.header("Authorization", "Bearer " + token)
 				.contentType(MediaType.APPLICATION_JSON)
-				.content("{\"items\":[{\"isbn\":\"999\",\"libro\":\"Libro de proveedor\",\"cantidad\":1,"
+				.content("{\"medioPago\":\"EFECTIVO\",\"items\":[{\"isbn\":\"999\",\"libro\":\"Libro de proveedor\",\"cantidad\":1,"
 						+ "\"precio\":1000.0" + cuenta + "}]}"))
 				.andExpect(status().isCreated())
 				.andReturn().getResponse().getContentAsString();

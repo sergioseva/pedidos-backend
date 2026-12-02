@@ -50,8 +50,9 @@ public class VentaControllerTest {
 		return tokenProvider.generateToken(auth);
 	}
 
+	/** medioPago siempre va, salvo que extraCampos traiga el suyo propio (los tests de validacion). */
 	private String ventaJson(String extraCampos, String... items) {
-		return "{" + extraCampos + "\"items\":[" + String.join(",", items) + "]}";
+		return "{\"medioPago\":\"EFECTIVO\"," + extraCampos + "\"items\":[" + String.join(",", items) + "]}";
 	}
 
 	private String item(String isbn, String libro, int cantidad, double precio) {
@@ -71,7 +72,8 @@ public class VentaControllerTest {
 				.andExpect(jsonPath("$.total").value(201.0))
 				.andExpect(jsonPath("$.items.length()").value(1))
 				.andExpect(jsonPath("$.fecha").exists())
-				.andExpect(jsonPath("$.usuario").value("vendedor"));
+				.andExpect(jsonPath("$.usuario").value("vendedor"))
+				.andExpect(jsonPath("$.medioPago").value("EFECTIVO"));
 	}
 
 	/**
@@ -169,6 +171,24 @@ public class VentaControllerTest {
 				.header("Authorization", "Bearer " + vendedorToken)
 				.contentType(MediaType.APPLICATION_JSON)
 				.content(ventaJson("", item("978", "Pan", 1, -5.0))))
+				.andExpect(status().isBadRequest());
+	}
+
+	@Test
+	void rechazaMedioPagoFaltante() throws Exception {
+		mockMvc.perform(post("/ventas")
+				.header("Authorization", "Bearer " + vendedorToken)
+				.contentType(MediaType.APPLICATION_JSON)
+				.content("{\"items\":[" + item("978", "Pan", 1, 50.0) + "]}"))
+				.andExpect(status().isBadRequest());
+	}
+
+	@Test
+	void rechazaMedioPagoInvalido() throws Exception {
+		mockMvc.perform(post("/ventas")
+				.header("Authorization", "Bearer " + vendedorToken)
+				.contentType(MediaType.APPLICATION_JSON)
+				.content("{\"medioPago\":\"CHEQUE\",\"items\":[" + item("978", "Pan", 1, 50.0) + "]}"))
 				.andExpect(status().isBadRequest());
 	}
 

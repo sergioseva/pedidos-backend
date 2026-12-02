@@ -1,0 +1,245 @@
+package com.librosmario.pedidos.service;
+
+import java.text.ParseException;
+import java.text.SimpleDateFormat;
+import java.time.LocalDate;
+import java.time.LocalDateTime;
+import java.time.LocalTime;
+import java.time.ZoneId;
+import java.time.format.DateTimeParseException;
+import java.util.ArrayList;
+import java.util.Date;
+import java.util.List;
+
+import org.apache.logging.log4j.LogManager;
+import org.apache.logging.log4j.Logger;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.stereotype.Service;
+
+import com.librosmario.pedidos.entity.MedioPago;
+import com.librosmario.pedidos.entity.MovimientoCaja;
+import com.librosmario.pedidos.entity.MovimientoSocio;
+import com.librosmario.pedidos.entity.Recibo;
+import com.librosmario.pedidos.entity.Venta;
+import com.librosmario.pedidos.exception.BadRequestException;
+import com.librosmario.pedidos.exception.ResourceNotFoundException;
+import com.librosmario.pedidos.entity.Remito;
+import com.librosmario.pedidos.payload.DetalleCajaDTO;
+import com.librosmario.pedidos.payload.MovimientoCajaRequestDTO;
+import com.librosmario.pedidos.payload.ResumenCajaDTO;
+import com.librosmario.pedidos.repository.MovimientoCajaRepository;
+import com.librosmario.pedidos.repository.MovimientoSocioRepository;
+import com.librosmario.pedidos.repository.ReciboRepository;
+import com.librosmario.pedidos.repository.VentaRepository;
+
+/**
+ * Caja: reemplaza la hoja de "caja" del Excel, donde se anotaba a mano cada movimiento. Las
+ * ventas de mostrador ya estan en el sistema y no se duplican aca -- su aporte a cada medio de
+ * pago se calcula en el momento, igual que el resto de los totales derivados de este sistema
+ * (saldo de consignacion, resultado del mes). Esta tabla es solo lo que no sale de otra parte:
+ * depositos, retiros para el banco, ajustes.
+ */
+@Service
+public class CajaService {
+
+	private static final Logger logger = LogManager.getLogger(CajaService.class);
+
+	@Autowired
+	MovimientoCajaRepository repository;
+
+	@Autowired
+	VentaRepository ventaRepository;
+
+	@Autowired
+	ReciboRepository reciboRepository;
+
+	@Autowired
+	MovimientoSocioRepository movimientoSocioRepository;
+
+	public List<MovimientoCaja> buscar(String fechaDesde, String fechaHasta, String medioPago) {
+		SimpleDateFormat sdf = new SimpleDateFormat("yyyy-MM-dd");
+		Date desde = null;
+		Date hasta = null;
+		try {
+			if (fechaDesde != null && !fechaDesde.isEmpty()) {
+				desde = sdf.parse(fechaDesde);
+			}
+			if (fechaHasta != null && !fechaHasta.isEmpty()) {
+				hasta = sdf.parse(fechaHasta);
+			}
+		} catch (ParseException e) {
+			logger.error("Error parsing date", e);
+		}
+		String termino = medioPago == null || medioPago.trim().isEmpty() ? null : medioPago.trim();
+		return repository.buscar(desde, hasta, termino);
+	}
+
+	public MovimientoCaja findById(Integer id) {
+		return repository.findById(id)
+				.orElseThrow(() -> new ResourceNotFoundException("MovimientoCaja", "id", id));
+	}
+
+	/**
+	 * El operador siempre carga un monto positivo (cuanto entro, cuanto salio); el signo con el
+	 * que queda guardado lo decide el tipo, no quien lo tipea. Mismo patron que MovimientoSocio.
+	 */
+	public MovimientoCaja create(MovimientoCajaRequestDTO dto) {
+		MovimientoCaja movimiento = new MovimientoCaja();
+		movimiento.setFecha(parseFecha(dto.getFecha()));
+		movimiento.setMedioPago(dto.getMedioPago());
+		movimiento.setTipo(dto.getTipo());
+		movimiento.setMonto(dto.getMonto());
+		movimiento.setDetalle(dto.getDetalle());
+
+		validar(movimiento);
+		double magnitud = Math.abs(movimiento.getMonto());
+		movimiento.setMonto(MovimientoCaja.TIPO_EGRESO.equals(movimiento.getTipo()) ? -magnitud : magnitud);
+		MovimientoCaja guardado = repository.save(movimiento);
+		logger.info("MovimientoCaja '{}' creado: {} {} por {}", guardado.getId(), guardado.getTipo(),
+				guardado.getMedioPago(), guardado.getMonto());
+		return guardado;
+	}
+
+	private Date parseFecha(String fecha) {
+		if (fecha == null || fecha.trim().isEmpty()) {
+			return null;
+		}
+		try {
+			return aFecha(LocalDate.parse(fecha.trim()));
+		} catch (DateTimeParseException e) {
+			throw new BadRequestException("Fecha invalida: " + fecha);
+		}
+	}
+
+	/** Sin UPDATE a proposito: ver la nota de clase de MovimientoCaja. */
+	public void delete(Integer id) {
+		MovimientoCaja movimiento = findById(id);
+		repository.delete(movimiento);
+	}
+
+	private void validar(MovimientoCaja movimiento) {
+		if (movimiento.getFecha() == null) {
+			throw new BadRequestException("Falta la fecha del movimiento");
+		}
+		if (movimiento.getMedioPago() == null || !MedioPago.VALORES.contains(movimiento.getMedioPago())) {
+			throw new BadRequestException("Medio de pago invalido: " + movimiento.getMedioPago());
+		}
+		if (!MovimientoCaja.TIPO_INGRESO.equals(movimiento.getTipo())
+				&& !MovimientoCaja.TIPO_EGRESO.equals(movimiento.getTipo())) {
+			throw new BadRequestException("Tipo invalido: " + movimiento.getTipo());
+		}
+		if (movimiento.getMonto() == null || movimiento.getMonto() <= 0) {
+			throw new BadRequestException("El monto tiene que ser mayor a cero");
+		}
+	}
+
+	/**
+	 * Lo que entro por cada medio de pago en el periodo: ventas de mostrador (calculadas, nunca
+	 * guardadas), cobros de comercios en consignacion (idem) y lo cargado a mano. fechaDesde y
+	 * fechaHasta son obligatorios aca -- a diferencia de {@link #buscar}, que sin rango trae todo
+	 * lo cargado -- porque un resumen sin periodo no significa nada.
+	 */
+	public List<ResumenCajaDTO> resumen(String fechaDesde, String fechaHasta) {
+		Periodo periodo = parsearPeriodo(fechaDesde, fechaHasta);
+
+		List<ResumenCajaDTO> resultado = new ArrayList<>();
+		for (String medio : MedioPago.VALORES) {
+			double ventas = redondear(nz(ventaRepository.totalPorMedioPago(medio, periodo.desdeVenta, periodo.hastaVenta)));
+			double consignacion = redondear(nz(reciboRepository.totalCobradoPorTipoYMedio(
+					Remito.TIPO_VENTA_CONSIGNACION, medio, periodo.desdeRecibo, periodo.hastaRecibo)));
+			double socios = redondear(nz(movimientoSocioRepository.totalPorMedio(medio, periodo.desdeManual,
+					periodo.hastaManual)));
+			double manual = redondear(nz(repository.totalPorMedio(medio, periodo.desdeManual, periodo.hastaManual)));
+			resultado.add(new ResumenCajaDTO(medio, ventas, consignacion, socios, manual,
+					redondear(ventas + consignacion + socios + manual)));
+		}
+		return resultado;
+	}
+
+	/**
+	 * Los movimientos concretos que arman los totales del resumen, uno por uno: que venta, que
+	 * cobro de consignacion, que carga manual. Mismo periodo que {@link #resumen}, ordenado por
+	 * fecha descendente para que lo mas reciente quede arriba.
+	 */
+	public List<DetalleCajaDTO> detalle(String fechaDesde, String fechaHasta) {
+		Periodo periodo = parsearPeriodo(fechaDesde, fechaHasta);
+
+		List<DetalleCajaDTO> resultado = new ArrayList<>();
+		for (Venta venta : ventaRepository.buscarEnRango(periodo.desdeVenta, periodo.hastaVenta)) {
+			resultado.add(new DetalleCajaDTO(DetalleCajaDTO.ORIGEN_VENTA, aFechaHora(venta.getFecha()),
+					venta.getMedioPago(), "Venta #" + venta.getId(), nz(venta.getTotal())));
+		}
+		for (Recibo recibo : reciboRepository.buscarPorTipo(Remito.TIPO_VENTA_CONSIGNACION,
+				periodo.desdeRecibo, periodo.hastaRecibo)) {
+			String comercio = recibo.getRc_remito_re().getRe_comercio_cm().getDescripcion();
+			resultado.add(new DetalleCajaDTO(DetalleCajaDTO.ORIGEN_CONSIGNACION, recibo.getRc_fecha(),
+					recibo.getRc_medio_pago(), "Cobro consignacion - " + comercio, nz(recibo.getRc_monto())));
+		}
+		for (MovimientoSocio movimiento : movimientoSocioRepository.buscarDeCajaEnRango(
+				periodo.desdeManual, periodo.hastaManual)) {
+			String accion = MovimientoSocio.TIPO_RETIRO.equals(movimiento.getTipo()) ? "Retiro" : "Aporte";
+			resultado.add(new DetalleCajaDTO(DetalleCajaDTO.ORIGEN_SOCIO, movimiento.getFecha(),
+					movimiento.getMedioPago(), accion + " - " + movimiento.getSocio(), nz(movimiento.getMonto())));
+		}
+		for (MovimientoCaja movimiento : repository.buscar(periodo.desdeManual, periodo.hastaManual, null)) {
+			resultado.add(new DetalleCajaDTO(DetalleCajaDTO.ORIGEN_MANUAL, movimiento.getFecha(),
+					movimiento.getMedioPago(), movimiento.getDetalle(), nz(movimiento.getMonto())));
+		}
+		resultado.sort((a, b) -> b.getFecha().compareTo(a.getFecha()));
+		return resultado;
+	}
+
+	/** Los limites del periodo en cada forma de fecha que necesita alguna de las tres fuentes. */
+	private Periodo parsearPeriodo(String fechaDesde, String fechaHasta) {
+		if (fechaDesde == null || fechaDesde.trim().isEmpty() || fechaHasta == null || fechaHasta.trim().isEmpty()) {
+			throw new BadRequestException("Faltan las fechas del periodo");
+		}
+		LocalDate primerDia = parse(fechaDesde);
+		LocalDate ultimoDia = parse(fechaHasta);
+		Periodo periodo = new Periodo();
+		periodo.desdeVenta = primerDia.atStartOfDay();
+		periodo.hastaVenta = ultimoDia.atTime(LocalTime.MAX);
+		periodo.desdeManual = aFecha(primerDia);
+		periodo.hastaManual = aFecha(ultimoDia);
+		// rc_fecha es un timestamp (cuando se cobro de verdad), no una fecha sola como mc_fecha:
+		// el limite de arriba de dia tiene que llegar hasta el final del dia, no quedarse a medianoche.
+		periodo.desdeRecibo = Date.from(primerDia.atStartOfDay(ZoneId.systemDefault()).toInstant());
+		periodo.hastaRecibo = Date.from(LocalDateTime.of(ultimoDia, LocalTime.MAX).atZone(ZoneId.systemDefault()).toInstant());
+		return periodo;
+	}
+
+	/** Clase interna solo para no repetir seis parametros entre resumen() y detalle(). */
+	private static final class Periodo {
+		LocalDateTime desdeVenta;
+		LocalDateTime hastaVenta;
+		Date desdeManual;
+		Date hastaManual;
+		Date desdeRecibo;
+		Date hastaRecibo;
+	}
+
+	private Date aFechaHora(LocalDateTime fecha) {
+		return fecha == null ? null : Date.from(fecha.atZone(ZoneId.systemDefault()).toInstant());
+	}
+
+	private LocalDate parse(String fecha) {
+		try {
+			return LocalDate.parse(fecha);
+		} catch (DateTimeParseException e) {
+			throw new BadRequestException("Fecha invalida: '" + fecha + "'. Formato esperado yyyy-MM-dd");
+		}
+	}
+
+	/** mc_fecha es DATE (sin hora), asi que no hace falta ningun ajuste de fin de dia aca. */
+	private Date aFecha(LocalDate fecha) {
+		return java.sql.Date.valueOf(fecha);
+	}
+
+	private double nz(Double valor) {
+		return valor == null ? 0d : valor;
+	}
+
+	private double redondear(double valor) {
+		return Math.round(valor * 100d) / 100d;
+	}
+}

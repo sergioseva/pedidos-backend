@@ -31,4 +31,20 @@ public interface MovimientoSocioRepository extends JpaRepository<MovimientoSocio
 	@Query("SELECT new com.librosmario.pedidos.payload.SaldoSocioDTO(m.socio, SUM(m.monto))"
 			+ " FROM MovimientoSocio m GROUP BY m.socio ORDER BY m.socio ASC")
 	List<SaldoSocioDTO> saldos();
+
+	/**
+	 * Lo que retiros y aportes movieron de la caja por un medio de pago puntual, para el resumen
+	 * de Caja. Compensacion y pago por cuenta de otro socio quedan afuera: no tocan la caja (ver
+	 * la nota de clase de MovimientoSocio), y ademas nunca tienen medio de pago cargado.
+	 */
+	@Query("SELECT coalesce(sum(m.monto), 0D) FROM MovimientoSocio m"
+			+ " WHERE m.medioPago = :medioPago AND m.tipo IN ('RETIRO', 'APORTE')"
+			+ "   AND m.fecha >= :desde AND m.fecha <= :hasta")
+	Double totalPorMedio(@Param("medioPago") String medioPago, @Param("desde") Date desde, @Param("hasta") Date hasta);
+
+	/** Los retiros y aportes del periodo, para el detalle de Caja: el resumen agrupa, esto lista uno por uno. */
+	@Query("SELECT m FROM MovimientoSocio m"
+			+ " WHERE m.tipo IN ('RETIRO', 'APORTE') AND m.fecha >= :desde AND m.fecha <= :hasta"
+			+ " ORDER BY m.fecha DESC")
+	List<MovimientoSocio> buscarDeCajaEnRango(@Param("desde") Date desde, @Param("hasta") Date hasta);
 }

@@ -1,0 +1,318 @@
+package com.librosmario.pedidos.controller;
+
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.delete;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
+
+import java.time.LocalDate;
+
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.Test;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.boot.test.autoconfigure.web.servlet.AutoConfigureMockMvc;
+import org.springframework.boot.test.context.SpringBootTest;
+import org.springframework.http.MediaType;
+import org.springframework.security.authentication.AuthenticationManager;
+import org.springframework.security.authentication.UsernamePasswordAuthenticationToken;
+import org.springframework.security.core.Authentication;
+import org.springframework.test.web.servlet.MockMvc;
+import org.springframework.transaction.annotation.Transactional;
+
+import com.librosmario.pedidos.security.JwtTokenProvider;
+
+@SpringBootTest(webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT)
+@AutoConfigureMockMvc
+@Transactional
+public class CajaControllerTest {
+
+	@Autowired
+	private MockMvc mockMvc;
+
+	@Autowired
+	private AuthenticationManager authenticationManager;
+
+	@Autowired
+	private JwtTokenProvider tokenProvider;
+
+	private String token;
+
+	@BeforeEach
+	void setUp() {
+		Authentication auth = authenticationManager.authenticate(
+				new UsernamePasswordAuthenticationToken("test", "12345678"));
+		token = tokenProvider.generateToken(auth);
+	}
+
+	private String movimiento(String fecha, String medioPago, String tipo, double monto) {
+		return "{\"fecha\":\"" + fecha + "\",\"medioPago\":\"" + medioPago + "\",\"tipo\":\"" + tipo
+				+ "\",\"monto\":" + monto + ",\"detalle\":\"test\"}";
+	}
+
+	// --- alta ----------------------------------------------------------------------------
+
+	@Test
+	void creaUnIngreso() throws Exception {
+		mockMvc.perform(post("/caja")
+				.header("Authorization", "Bearer " + token)
+				.contentType(MediaType.APPLICATION_JSON)
+				.content(movimiento("2025-12-15", "EFECTIVO", "INGRESO", 1000.0)))
+				.andExpect(status().isCreated())
+				.andExpect(jsonPath("$.monto").value(1000.0))
+				.andExpect(jsonPath("$.id").isNumber());
+	}
+
+	/** El operador siempre carga un monto positivo; el signo lo pone el tipo. */
+	@Test
+	void unEgresoSeGuardaEnNegativo() throws Exception {
+		mockMvc.perform(post("/caja")
+				.header("Authorization", "Bearer " + token)
+				.contentType(MediaType.APPLICATION_JSON)
+				.content(movimiento("2025-12-15", "EFECTIVO", "EGRESO", 500.0)))
+				.andExpect(status().isCreated())
+				.andExpect(jsonPath("$.monto").value(-500.0));
+	}
+
+	@Test
+	void rechazaSinFecha() throws Exception {
+		mockMvc.perform(post("/caja")
+				.header("Authorization", "Bearer " + token)
+				.contentType(MediaType.APPLICATION_JSON)
+				.content("{\"medioPago\":\"EFECTIVO\",\"tipo\":\"INGRESO\",\"monto\":100.0}"))
+				.andExpect(status().isBadRequest());
+	}
+
+	@Test
+	void rechazaMedioPagoInvalido() throws Exception {
+		mockMvc.perform(post("/caja")
+				.header("Authorization", "Bearer " + token)
+				.contentType(MediaType.APPLICATION_JSON)
+				.content(movimiento("2025-12-15", "CHEQUE", "INGRESO", 100.0)))
+				.andExpect(status().isBadRequest());
+	}
+
+	@Test
+	void rechazaTipoInvalido() throws Exception {
+		mockMvc.perform(post("/caja")
+				.header("Authorization", "Bearer " + token)
+				.contentType(MediaType.APPLICATION_JSON)
+				.content(movimiento("2025-12-15", "EFECTIVO", "AJUSTE", 100.0)))
+				.andExpect(status().isBadRequest());
+	}
+
+	@Test
+	void rechazaMontoCeroONegativo() throws Exception {
+		mockMvc.perform(post("/caja")
+				.header("Authorization", "Bearer " + token)
+				.contentType(MediaType.APPLICATION_JSON)
+				.content(movimiento("2025-12-15", "EFECTIVO", "INGRESO", 0.0)))
+				.andExpect(status().isBadRequest());
+	}
+
+	// --- busqueda --------------------------------------------------------------------------
+
+	@Test
+	void buscaFiltrandoPorMedioPago() throws Exception {
+		mockMvc.perform(post("/caja")
+				.header("Authorization", "Bearer " + token)
+				.contentType(MediaType.APPLICATION_JSON)
+				.content(movimiento("2025-12-15", "EFECTIVO", "INGRESO", 100.0)))
+				.andExpect(status().isCreated());
+		mockMvc.perform(post("/caja")
+				.header("Authorization", "Bearer " + token)
+				.contentType(MediaType.APPLICATION_JSON)
+				.content(movimiento("2025-12-15", "TARJETA_CREDITO", "INGRESO", 200.0)))
+				.andExpect(status().isCreated());
+
+		mockMvc.perform(get("/caja")
+				.header("Authorization", "Bearer " + token).param("medioPago", "TARJETA_CREDITO"))
+				.andExpect(status().isOk())
+				.andExpect(jsonPath("$.length()").value(1))
+				.andExpect(jsonPath("$[0].monto").value(200.0));
+	}
+
+	// --- borrado ---------------------------------------------------------------------------
+
+	@Test
+	void borraUnMovimiento() throws Exception {
+		String response = mockMvc.perform(post("/caja")
+				.header("Authorization", "Bearer " + token)
+				.contentType(MediaType.APPLICATION_JSON)
+				.content(movimiento("2025-12-15", "EFECTIVO", "INGRESO", 100.0)))
+				.andReturn().getResponse().getContentAsString();
+		int id = Integer.parseInt(response.replaceAll(".*\"id\":(\\d+).*", "$1"));
+
+		mockMvc.perform(delete("/caja/" + id)
+				.header("Authorization", "Bearer " + token))
+				.andExpect(status().isNoContent());
+
+		mockMvc.perform(get("/caja/" + id)
+				.header("Authorization", "Bearer " + token))
+				.andExpect(status().isNotFound());
+	}
+
+	@Test
+	void borrarUnMovimientoInexistenteEsRechazado() throws Exception {
+		mockMvc.perform(delete("/caja/999999")
+				.header("Authorization", "Bearer " + token))
+				.andExpect(status().isNotFound());
+	}
+
+	// --- resumen ---------------------------------------------------------------------------
+
+	/**
+	 * El resumen combina lo vendido de mostrador (calculado, nunca guardado) con lo cargado a
+	 * mano, agrupado por medio de pago.
+	 */
+	@Test
+	void elResumenCombinaVentasYMovimientosManualesPorMedio() throws Exception {
+		mockMvc.perform(post("/ventas")
+				.header("Authorization", "Bearer " + token)
+				.contentType(MediaType.APPLICATION_JSON)
+				.content("{\"medioPago\":\"EFECTIVO\",\"items\":[{\"isbn\":\"1\",\"libro\":\"Libro\","
+						+ "\"cantidad\":1,\"precio\":1000.0}]}"))
+				.andExpect(status().isCreated());
+
+		String hoy = LocalDate.now().toString();
+		mockMvc.perform(post("/caja")
+				.header("Authorization", "Bearer " + token)
+				.contentType(MediaType.APPLICATION_JSON)
+				.content(movimiento(hoy, "EFECTIVO", "INGRESO", 500.0)))
+				.andExpect(status().isCreated());
+
+		mockMvc.perform(get("/caja/resumen")
+				.header("Authorization", "Bearer " + token)
+				.param("fechaDesde", hoy).param("fechaHasta", hoy))
+				.andExpect(status().isOk())
+				.andExpect(jsonPath("$[?(@.medioPago == 'EFECTIVO')].ventas").value(1000.0))
+				.andExpect(jsonPath("$[?(@.medioPago == 'EFECTIVO')].consignacion").value(0.0))
+				.andExpect(jsonPath("$[?(@.medioPago == 'EFECTIVO')].manual").value(500.0))
+				.andExpect(jsonPath("$[?(@.medioPago == 'EFECTIVO')].total").value(1500.0))
+				.andExpect(jsonPath("$[?(@.medioPago == 'TARJETA_CREDITO')].total").value(0.0));
+	}
+
+	/**
+	 * Cuando un comercio paga una consignacion, ese cobro tiene que sumar al resumen de Caja por
+	 * el mismo medio de pago que usan las ventas -- no es una venta de mostrador, pero es la
+	 * misma plata real entrando a la caja.
+	 */
+	@Test
+	void elResumenIncluyeLoCobradoDeConsignacion() throws Exception {
+		mockMvc.perform(post("/remitos/consignacion/liquidar")
+				.header("Authorization", "Bearer " + token)
+				.contentType(MediaType.APPLICATION_JSON)
+				.content("{\"comercioId\":1,\"registrarPago\":true,\"medioPago\":\"TRANSFERENCIA_MERCADOPAGO\","
+						+ "\"lineas\":[{\"isbn\":\"978-1234567890\",\"nombreLibro\":\"El Principito\","
+						+ "\"precio\":1000.0,\"cantidadVendida\":2,\"cantidadDevuelta\":0}]}"))
+				.andExpect(status().isCreated());
+
+		String hoy = LocalDate.now().toString();
+		mockMvc.perform(get("/caja/resumen")
+				.header("Authorization", "Bearer " + token)
+				.param("fechaDesde", hoy).param("fechaHasta", hoy))
+				.andExpect(status().isOk())
+				// Comercio 1 tiene 20% de comision: 2 x 1000 de tapa, neto 1600.
+				.andExpect(jsonPath("$[?(@.medioPago == 'TRANSFERENCIA_MERCADOPAGO')].consignacion").value(1600.0))
+				.andExpect(jsonPath("$[?(@.medioPago == 'TRANSFERENCIA_MERCADOPAGO')].total").value(1600.0));
+	}
+
+	/**
+	 * Un retiro resta de la caja y un aporte suma, por el medio con el que se movio -- misma
+	 * logica que ventas y consignacion, pero con el signo que ya trae el movimiento de socio.
+	 */
+	@Test
+	void elResumenIncluyeRetirosYAportesDeSociosPorMedio() throws Exception {
+		String hoy = LocalDate.now().toString();
+		mockMvc.perform(post("/movimientossocio")
+				.header("Authorization", "Bearer " + token)
+				.contentType(MediaType.APPLICATION_JSON)
+				.content("{\"fecha\":\"" + hoy + "\",\"socio\":\"SERGIO\",\"tipo\":\"RETIRO\","
+						+ "\"monto\":300.0,\"medioPago\":\"EFECTIVO\",\"detalle\":\"test\"}"))
+				.andExpect(status().isCreated());
+		mockMvc.perform(post("/movimientossocio")
+				.header("Authorization", "Bearer " + token)
+				.contentType(MediaType.APPLICATION_JSON)
+				.content("{\"fecha\":\"" + hoy + "\",\"socio\":\"GABRIEL\",\"tipo\":\"APORTE\","
+						+ "\"monto\":1000.0,\"medioPago\":\"EFECTIVO\",\"detalle\":\"test\"}"))
+				.andExpect(status().isCreated());
+
+		mockMvc.perform(get("/caja/resumen")
+				.header("Authorization", "Bearer " + token)
+				.param("fechaDesde", hoy).param("fechaHasta", hoy))
+				.andExpect(status().isOk())
+				.andExpect(jsonPath("$[?(@.medioPago == 'EFECTIVO')].socios").value(700.0))
+				.andExpect(jsonPath("$[?(@.medioPago == 'EFECTIVO')].total").value(700.0));
+	}
+
+	// --- detalle ---------------------------------------------------------------------------
+
+	/** El detalle lista uno por uno los movimientos que el resumen agrupa. */
+	@Test
+	void elDetalleListaLaVentaElCobroDeConsignacionYLoManual() throws Exception {
+		mockMvc.perform(post("/ventas")
+				.header("Authorization", "Bearer " + token)
+				.contentType(MediaType.APPLICATION_JSON)
+				.content("{\"medioPago\":\"EFECTIVO\",\"items\":[{\"isbn\":\"1\",\"libro\":\"Libro\","
+						+ "\"cantidad\":1,\"precio\":1000.0}]}"))
+				.andExpect(status().isCreated());
+
+		mockMvc.perform(post("/remitos/consignacion/liquidar")
+				.header("Authorization", "Bearer " + token)
+				.contentType(MediaType.APPLICATION_JSON)
+				.content("{\"comercioId\":1,\"registrarPago\":true,\"medioPago\":\"TRANSFERENCIA_MERCADOPAGO\","
+						+ "\"lineas\":[{\"isbn\":\"978-1234567890\",\"nombreLibro\":\"El Principito\","
+						+ "\"precio\":1000.0,\"cantidadVendida\":2,\"cantidadDevuelta\":0}]}"))
+				.andExpect(status().isCreated());
+
+		String hoy = LocalDate.now().toString();
+		mockMvc.perform(post("/movimientossocio")
+				.header("Authorization", "Bearer " + token)
+				.contentType(MediaType.APPLICATION_JSON)
+				.content("{\"fecha\":\"" + hoy + "\",\"socio\":\"SERGIO\",\"tipo\":\"RETIRO\","
+						+ "\"monto\":300.0,\"medioPago\":\"EFECTIVO\",\"detalle\":\"test\"}"))
+				.andExpect(status().isCreated());
+		mockMvc.perform(post("/caja")
+				.header("Authorization", "Bearer " + token)
+				.contentType(MediaType.APPLICATION_JSON)
+				.content(movimiento(hoy, "EFECTIVO", "INGRESO", 500.0)))
+				.andExpect(status().isCreated());
+
+		mockMvc.perform(get("/caja/detalle")
+				.header("Authorization", "Bearer " + token)
+				.param("fechaDesde", hoy).param("fechaHasta", hoy))
+				.andExpect(status().isOk())
+				.andExpect(jsonPath("$.length()").value(4))
+				.andExpect(jsonPath("$[?(@.origen == 'VENTA')].monto").value(1000.0))
+				.andExpect(jsonPath("$[?(@.origen == 'VENTA')].medioPago").value("EFECTIVO"))
+				.andExpect(jsonPath("$[?(@.origen == 'CONSIGNACION')].monto").value(1600.0))
+				.andExpect(jsonPath("$[?(@.origen == 'CONSIGNACION')].descripcion")
+						.value("Cobro consignacion - Hotel Costa Azul"))
+				.andExpect(jsonPath("$[?(@.origen == 'SOCIO')].monto").value(-300.0))
+				.andExpect(jsonPath("$[?(@.origen == 'SOCIO')].descripcion").value("Retiro - SERGIO"))
+				.andExpect(jsonPath("$[?(@.origen == 'MANUAL')].monto").value(500.0))
+				.andExpect(jsonPath("$[?(@.origen == 'MANUAL')].descripcion").value("test"));
+	}
+
+	@Test
+	void elDetalleRequiereAmbasFechas() throws Exception {
+		mockMvc.perform(get("/caja/detalle")
+				.header("Authorization", "Bearer " + token)
+				.param("fechaDesde", LocalDate.now().toString()))
+				.andExpect(status().isBadRequest());
+	}
+
+	@Test
+	void elResumenRequiereAmbasFechas() throws Exception {
+		mockMvc.perform(get("/caja/resumen")
+				.header("Authorization", "Bearer " + token)
+				.param("fechaDesde", LocalDate.now().toString()))
+				.andExpect(status().isBadRequest());
+	}
+
+	@Test
+	void requiresAuthentication() throws Exception {
+		mockMvc.perform(get("/caja")).andExpect(status().isUnauthorized());
+		mockMvc.perform(get("/caja/resumen")).andExpect(status().isUnauthorized());
+	}
+}

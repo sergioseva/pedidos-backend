@@ -1,6 +1,7 @@
 package com.librosmario.pedidos.repository;
 
 import java.util.Date;
+import java.util.List;
 import java.util.Optional;
 
 import org.springframework.data.jpa.repository.JpaRepository;
@@ -31,4 +32,23 @@ public interface ReciboRepository extends JpaRepository<Recibo, Integer> {
 	@Query("SELECT COALESCE(SUM(r.rc_monto), 0) FROM Recibo r JOIN r.rc_remito_re rem"
 			+ " WHERE rem.re_tipo = :tipo AND r.rc_fecha >= :desde AND r.rc_fecha <= :hasta")
 	Double totalCobradoPorTipo(@Param("tipo") String tipo, @Param("desde") Date desde, @Param("hasta") Date hasta);
+
+	/**
+	 * Lo cobrado a comercios por un medio de pago puntual, para el resumen de Caja: la misma
+	 * plata que totalCobradoPorTipo, desglosada por rc_medio_pago en vez de sumada en un solo numero.
+	 */
+	@Query("SELECT COALESCE(SUM(r.rc_monto), 0) FROM Recibo r JOIN r.rc_remito_re rem"
+			+ " WHERE rem.re_tipo = :tipo AND r.rc_medio_pago = :medioPago"
+			+ "   AND r.rc_fecha >= :desde AND r.rc_fecha <= :hasta")
+	Double totalCobradoPorTipoYMedio(@Param("tipo") String tipo, @Param("medioPago") String medioPago,
+			@Param("desde") Date desde, @Param("hasta") Date hasta);
+
+	/**
+	 * Los recibos del periodo, para el detalle de Caja: el resumen agrupa, esto lista uno por
+	 * uno. JOIN FETCH trae el comercio para poder armar la descripcion sin otra consulta.
+	 */
+	@Query("SELECT r FROM Recibo r JOIN FETCH r.rc_remito_re rem JOIN FETCH rem.re_comercio_cm"
+			+ " WHERE rem.re_tipo = :tipo AND r.rc_fecha >= :desde AND r.rc_fecha <= :hasta"
+			+ " ORDER BY r.rc_fecha DESC")
+	List<Recibo> buscarPorTipo(@Param("tipo") String tipo, @Param("desde") Date desde, @Param("hasta") Date hasta);
 }

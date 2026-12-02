@@ -2,6 +2,8 @@ package com.librosmario.pedidos.service;
 
 import java.text.ParseException;
 import java.text.SimpleDateFormat;
+import java.time.LocalDate;
+import java.time.format.DateTimeParseException;
 import java.util.ArrayList;
 import java.util.Date;
 import java.util.HashSet;
@@ -13,9 +15,11 @@ import org.apache.logging.log4j.Logger;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Service;
 
+import com.librosmario.pedidos.entity.MedioPago;
 import com.librosmario.pedidos.entity.MovimientoSocio;
 import com.librosmario.pedidos.exception.BadRequestException;
 import com.librosmario.pedidos.exception.ResourceNotFoundException;
+import com.librosmario.pedidos.payload.MovimientoSocioRequestDTO;
 import com.librosmario.pedidos.payload.SaldoSocioDTO;
 import com.librosmario.pedidos.repository.MovimientoSocioRepository;
 
@@ -67,11 +71,37 @@ public class MovimientoSocioService {
 	 * El operador siempre carga un monto positivo (cuanto retiro, cuanto aporto); el signo con el
 	 * que queda guardado lo decide el tipo, no quien lo tipea.
 	 */
-	public MovimientoSocio create(MovimientoSocio movimiento) {
+	public MovimientoSocio create(MovimientoSocioRequestDTO dto) {
+		MovimientoSocio movimiento = new MovimientoSocio();
+		movimiento.setFecha(parseFecha(dto.getFecha()));
+		movimiento.setSocio(dto.getSocio());
+		movimiento.setTipo(dto.getTipo());
+		movimiento.setMonto(dto.getMonto());
+		movimiento.setDetalle(dto.getDetalle());
+		movimiento.setContraparte(dto.getContraparte());
+		// Solo retiro y aporte mueven la caja del negocio; en los otros dos tipos el medio de pago
+		// no significa nada y se descarta, lo haya mandado o no la pantalla.
+		movimiento.setMedioPago(esMovimientoDeCaja(dto.getTipo()) ? dto.getMedioPago() : null);
+
 		validar(movimiento);
 		double magnitud = Math.abs(movimiento.getMonto());
 		movimiento.setMonto(MovimientoSocio.TIPO_RETIRO.equals(movimiento.getTipo()) ? -magnitud : magnitud);
 		return repository.save(movimiento);
+	}
+
+	private boolean esMovimientoDeCaja(String tipo) {
+		return MovimientoSocio.TIPO_RETIRO.equals(tipo) || MovimientoSocio.TIPO_APORTE.equals(tipo);
+	}
+
+	private Date parseFecha(String fecha) {
+		if (fecha == null || fecha.trim().isEmpty()) {
+			return null;
+		}
+		try {
+			return java.sql.Date.valueOf(LocalDate.parse(fecha.trim()));
+		} catch (DateTimeParseException e) {
+			throw new BadRequestException("Fecha invalida: " + fecha);
+		}
 	}
 
 	/**
@@ -95,6 +125,10 @@ public class MovimientoSocioService {
 		}
 		if (movimiento.getMonto() == null || movimiento.getMonto() <= 0) {
 			throw new BadRequestException("El monto tiene que ser mayor a cero");
+		}
+		if (esMovimientoDeCaja(movimiento.getTipo())
+				&& (movimiento.getMedioPago() == null || !MedioPago.VALORES.contains(movimiento.getMedioPago()))) {
+			throw new BadRequestException("Medio de pago invalido: " + movimiento.getMedioPago());
 		}
 	}
 }

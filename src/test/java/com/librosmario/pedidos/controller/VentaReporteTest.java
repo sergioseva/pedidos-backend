@@ -67,9 +67,9 @@ public class VentaReporteTest {
 	@Test
 	void descargaUnXlsxConUnaFilaPorLibroVendidoYUnaFilaDeTotales() throws Exception {
 		// 2 sales, 3 lines in total: the first sale has two books, the second has one.
-		registrarVenta("{\"items\":[{\"isbn\":\"111\",\"libro\":\"Uno\",\"autor\":\"Autor A\",\"cantidad\":2,\"precio\":100.0},"
+		registrarVenta("{\"medioPago\":\"EFECTIVO\",\"items\":[{\"isbn\":\"111\",\"libro\":\"Uno\",\"autor\":\"Autor A\",\"cantidad\":2,\"precio\":100.0},"
 				+ "{\"isbn\":\"222\",\"libro\":\"Dos\",\"autor\":\"Autor B\",\"cantidad\":1,\"precio\":50.0}]}");
-		registrarVenta("{\"items\":[{\"isbn\":\"333\",\"libro\":\"Tres\",\"autor\":\"Autor C\",\"cantidad\":3,\"precio\":10.0}]}");
+		registrarVenta("{\"medioPago\":\"EFECTIVO\",\"items\":[{\"isbn\":\"333\",\"libro\":\"Tres\",\"autor\":\"Autor C\",\"cantidad\":3,\"precio\":10.0}]}");
 
 		// Scoped to today: unscoped, findByAny also picks up the historical fixture ventas that
 		// data.sql seeds for the accounting tests (cierre de caja, cuentas de proveedor).
