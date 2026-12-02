@@ -26,6 +26,7 @@ import com.librosmario.pedidos.payload.VentaPorDiaDTO;
 import com.librosmario.pedidos.payload.VentaResumenDTO;
 import com.librosmario.pedidos.repository.ClienteRepository;
 import com.librosmario.pedidos.repository.CuentaProveedorRepository;
+import com.librosmario.pedidos.repository.VentaItemRepository;
 import com.librosmario.pedidos.repository.VentaRepository;
 import com.librosmario.pedidos.repository.specifications.VentaSpecifications;
 
@@ -45,6 +46,9 @@ public class VentaService {
 
 	@Autowired
 	CuentaProveedorRepository cuentaProveedorRepository;
+
+	@Autowired
+	VentaItemRepository ventaItemRepository;
 
 	/**
 	 * Records a sale. Everything about the money is decided here, not by the caller: the total is
@@ -112,6 +116,35 @@ public class VentaService {
 		if (item.getMargenPct() == null) {
 			item.setMargenPct(managed.getMargen());
 		}
+	}
+
+	/**
+	 * Corrige la cuenta de proveedor de un item ya vendido: la venta en si no se puede editar
+	 * (es evidencia de lo que se cobro), pero esta etiqueta es metadata de contabilidad que se
+	 * carga aparte y se puede haber marcado mal al vender. El margen se recalcula al default de
+	 * la cuenta nueva -- el de la anterior no tiene por que aplicarle.
+	 *
+	 * Una vez que el item ya se asigno a una factura, queda fijo: cambiarle la cuenta despues
+	 * dejaria esa factura apuntando a libros de otro proveedor.
+	 */
+	@Transactional
+	public void actualizarCuentaProveedor(Integer ventaItemId, Integer cuentaProveedorId) {
+		VentaItem item = ventaItemRepository.findById(ventaItemId)
+				.orElseThrow(() -> new ResourceNotFoundException("VentaItem", "id", ventaItemId));
+		if (item.getFactura() != null) {
+			throw new BadRequestException("El item ya fue asignado a una factura, no se puede cambiar el proveedor");
+		}
+		if (cuentaProveedorId == null) {
+			item.setCuentaProveedor(null);
+			item.setMargenPct(null);
+		} else {
+			CuentaProveedor cuenta = cuentaProveedorRepository.findById(cuentaProveedorId)
+					.orElseThrow(() -> new ResourceNotFoundException("CuentaProveedor", "id", cuentaProveedorId));
+			item.setCuentaProveedor(cuenta);
+			item.setMargenPct(cuenta.getMargen());
+		}
+		ventaItemRepository.save(item);
+		logger.info("VentaItem '{}' cambiado a cuenta de proveedor '{}'", ventaItemId, cuentaProveedorId);
 	}
 
 	private void validarItem(VentaItem item) {
