@@ -16,7 +16,10 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
 import com.librosmario.pedidos.entity.CuentaProveedor;
+import com.librosmario.pedidos.entity.Distribuidora;
 import com.librosmario.pedidos.entity.Factura;
+import com.librosmario.pedidos.entity.Gasto;
+import com.librosmario.pedidos.entity.MedioPago;
 import com.librosmario.pedidos.entity.VentaItem;
 import com.librosmario.pedidos.exception.BadRequestException;
 import com.librosmario.pedidos.exception.ResourceNotFoundException;
@@ -24,7 +27,9 @@ import com.librosmario.pedidos.payload.AsignarFacturaDTO;
 import com.librosmario.pedidos.payload.FacturaRequestDTO;
 import com.librosmario.pedidos.payload.PendienteFacturarDTO;
 import com.librosmario.pedidos.repository.CuentaProveedorRepository;
+import com.librosmario.pedidos.repository.DistribuidoraRepository;
 import com.librosmario.pedidos.repository.FacturaRepository;
+import com.librosmario.pedidos.repository.GastoRepository;
 import com.librosmario.pedidos.repository.VentaItemRepository;
 
 @Service
@@ -39,10 +44,16 @@ public class FacturaService {
 	CuentaProveedorRepository cuentaProveedorRepository;
 
 	@Autowired
+	DistribuidoraRepository distribuidoraRepository;
+
+	@Autowired
 	VentaItemRepository ventaItemRepository;
 
-	public List<Factura> buscar(Integer cuentaProveedorId) {
-		return repository.buscar(cuentaProveedorId);
+	@Autowired
+	GastoRepository gastoRepository;
+
+	public List<Factura> buscar(String tipo, Integer cuentaProveedorId, Integer distribuidoraId) {
+		return repository.buscar(tipo, cuentaProveedorId, distribuidoraId);
 	}
 
 	public Factura findById(Integer id) {
@@ -50,9 +61,13 @@ public class FacturaService {
 				.orElseThrow(() -> new ResourceNotFoundException("Factura", "id", id));
 	}
 
+	/**
+	 * De CONSIGNACION (cuentaProveedorId) o de COMPRA (distribuidoraId) segun dto.getTipo(); el
+	 * resto de la carga es igual para las dos.
+	 */
 	public Factura create(FacturaRequestDTO dto) {
-		if (dto.getCuentaProveedorId() == null) {
-			throw new BadRequestException("Falta la cuenta de proveedor");
+		if (dto.getTipo() == null || !Factura.TIPOS.contains(dto.getTipo())) {
+			throw new BadRequestException("Tipo de factura invalido: " + dto.getTipo());
 		}
 		if (dto.getNumero() == null || dto.getNumero().trim().isEmpty()) {
 			throw new BadRequestException("Falta el numero de factura");
@@ -60,37 +75,94 @@ public class FacturaService {
 		if (dto.getMonto() == null || dto.getMonto() <= 0) {
 			throw new BadRequestException("El monto tiene que ser mayor a cero");
 		}
-		CuentaProveedor cuentaProveedor = cuentaProveedorRepository.findById(dto.getCuentaProveedorId())
-				.orElseThrow(() -> new ResourceNotFoundException("CuentaProveedor", "id", dto.getCuentaProveedorId()));
 
 		Factura factura = new Factura();
-		factura.setCuentaProveedor(cuentaProveedor);
+		factura.setTipo(dto.getTipo());
+		if (Factura.TIPO_CONSIGNACION.equals(dto.getTipo())) {
+			if (dto.getCuentaProveedorId() == null) {
+				throw new BadRequestException("Falta la cuenta de proveedor");
+			}
+			CuentaProveedor cuentaProveedor = cuentaProveedorRepository.findById(dto.getCuentaProveedorId())
+					.orElseThrow(() -> new ResourceNotFoundException("CuentaProveedor", "id", dto.getCuentaProveedorId()));
+			factura.setCuentaProveedor(cuentaProveedor);
+		} else {
+			if (dto.getDistribuidoraId() == null) {
+				throw new BadRequestException("Falta la distribuidora");
+			}
+			Distribuidora distribuidora = distribuidoraRepository.findById(dto.getDistribuidoraId())
+					.orElseThrow(() -> new ResourceNotFoundException("Distribuidora", "id", dto.getDistribuidoraId()));
+			factura.setDistribuidora(distribuidora);
+		}
 		factura.setNumero(dto.getNumero().trim());
 		factura.setFecha(parseFecha(dto.getFecha()));
 		factura.setVencimiento(parseFecha(dto.getVencimiento()));
 		factura.setMonto(dto.getMonto());
+		factura.setNotaCredito(Boolean.TRUE.equals(dto.getNotaCredito()));
 		factura = repository.save(factura);
-		logger.info("Factura '{}' creada para cuenta de proveedor '{}'", factura.getId(), cuentaProveedor.getId());
+		logger.info("Factura '{}' de tipo '{}' creada (notaCredito={})", factura.getId(), factura.getTipo(),
+				factura.isNotaCredito());
 		return factura;
 	}
 
-	/** Solo se puede borrar una factura sin libros asignados: una vez asignada es un documento real. */
+	/**
+	 * Una de CONSIGNACION solo se puede borrar sin libros asignados: una vez asignada es un
+	 * documento real. Una de COMPRA no tiene libros para asignarle, pero una vez pagada ya generó
+	 * un Gasto real -- borrarla la dejaria sin respaldo.
+	 */
 	@Transactional
 	public void delete(Integer id) {
 		Factura factura = findById(id);
 		if (ventaItemRepository.existsByFacturaId(id)) {
 			throw new BadRequestException("No se puede borrar una factura con libros ya asignados");
 		}
+		if (factura.isPagada()) {
+			throw new BadRequestException("No se puede borrar una factura ya pagada");
+		}
 		repository.delete(factura);
 		logger.info("Factura '{}' borrada", id);
 	}
 
+	/**
+	 * Registra el pago (con que medio se pago, para el resumen de Caja) y, si es de COMPRA, el
+	 * gasto real de mercaderia en el mismo paso: antes de pagarla la factura es solo una deuda, y
+	 * recien con el pago sale plata de verdad por un medio en particular. El gasto queda fechado
+	 * el dia del pago (no el de la factura) para que el resultado del mes y el cierre de caja lo
+	 * reconozcan cuando efectivamente se pagó.
+	 *
+	 * Una de CONSIGNACION no genera gasto al pagarla: su ganancia ya se reconoce al vender, por
+	 * el margen del item (ver ResultadoMensualService), y el pago en si ya se cuenta aparte en el
+	 * cierre de caja (FacturaRepository.totalPagadoEnRango). El medio de pago igual se guarda para
+	 * las dos: CajaService.resumen lo necesita sin importar el tipo.
+	 */
 	@Transactional
-	public void marcarPagada(Integer id, String fechaPago) {
+	public void marcarPagada(Integer id, String fechaPago, String medioPago) {
 		Factura factura = findById(id);
+		if (factura.isNotaCredito()) {
+			throw new BadRequestException("Una nota de credito no se paga, ya queda aplicada al cargarla");
+		}
+		if (factura.isPagada()) {
+			throw new BadRequestException("La factura ya esta pagada");
+		}
+		Date fecha = parseFecha(fechaPago);
+		if (fecha == null) {
+			throw new BadRequestException("Falta la fecha de pago");
+		}
+		if (medioPago == null || !MedioPago.VALORES.contains(medioPago)) {
+			throw new BadRequestException("Medio de pago invalido: " + medioPago);
+		}
 		factura.setPagada(true);
-		factura.setFechaPago(parseFecha(fechaPago));
+		factura.setFechaPago(fecha);
+		factura.setMedioPago(medioPago);
 		repository.save(factura);
+
+		if (Factura.TIPO_COMPRA.equals(factura.getTipo())) {
+			Gasto gasto = new Gasto();
+			gasto.setFecha(fecha);
+			gasto.setCategoria(Gasto.CATEGORIA_MERCADERIA);
+			gasto.setMonto(factura.getMonto());
+			gasto.setDetalle("Factura " + factura.getNumero() + " - " + factura.getDistribuidora().getDescripcion());
+			gastoRepository.save(gasto);
+		}
 		logger.info("Factura '{}' marcada como pagada", id);
 	}
 
@@ -117,6 +189,12 @@ public class FacturaService {
 	@Transactional
 	public void asignar(Integer facturaId, AsignarFacturaDTO pedido) {
 		Factura factura = findById(facturaId);
+		if (factura.isNotaCredito()) {
+			throw new BadRequestException("Una nota de credito no tiene libros pendientes para asignar");
+		}
+		if (factura.getCuentaProveedor() == null) {
+			throw new BadRequestException("Esta factura es de compra en firme, no tiene libros pendientes para asignar");
+		}
 		if (pedido.getItems() == null || pedido.getItems().isEmpty()) {
 			throw new BadRequestException("No hay items para asignar");
 		}

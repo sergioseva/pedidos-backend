@@ -24,7 +24,7 @@ public class VentaItemController {
 	@PutMapping(value = "/ventaitems/{id}/proveedor", consumes = {"application/json"})
 	public ResponseEntity<Void> actualizarProveedor(@PathVariable Integer id,
 			@RequestBody ActualizarProveedorItemDTO dto) {
-		service.actualizarCuentaProveedor(id, dto.getCuentaProveedorId());
+		service.actualizarCuentaProveedor(id, dto.getCuentaProveedorId(), dto.getMargenPct());
 		return ResponseEntity.noContent().build();
 	}
 }

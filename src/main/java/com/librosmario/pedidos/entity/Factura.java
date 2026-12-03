@@ -1,6 +1,7 @@
 package com.librosmario.pedidos.entity;
 
 import java.util.Date;
+import java.util.Set;
 
 import jakarta.persistence.CascadeType;
 import jakarta.persistence.Column;
@@ -13,24 +14,52 @@ import jakarta.persistence.ManyToOne;
 import jakarta.persistence.Table;
 
 /**
- * La factura real que una distribuidora le manda a la libreria por los libros que ya vendio,
- * de las que ella vende primero y le facturan despues (ver {@link VentaItem#getCuentaProveedor()}).
+ * Una factura real de una distribuidora, de dos tipos segun {@link #tipo}:
  *
- * No hay remito ni stock de por medio: la distribuidora manda los libros sin que el sistema lo
- * registre, se vende, y recien cuando llega esta factura hay una deuda real con fecha de pago.
+ * <ul>
+ * <li>{@link #TIPO_CONSIGNACION}: la distribuidora vende primero y factura despues (ver
+ * {@link VentaItem#getCuentaProveedor()}). No hay remito ni stock de por medio; recien con esta
+ * factura hay una deuda real. El destinatario es {@link #cuentaProveedor}, y los libros vendidos
+ * de esa cuenta se le asignan desde "Pendientes de Facturar".</li>
+ * <li>{@link #TIPO_COMPRA}: mercaderia comprada en firme para quedar en stock propio. El
+ * destinatario es {@link #distribuidora}; no hay libros para asignarle, y al pagarla se registra
+ * un {@link Gasto} de categoria {@link Gasto#CATEGORIA_MERCADERIA} por el mismo monto -- recien
+ * ahi sale plata real y se descuenta de la ganancia. Una factura de consignacion no genera ese
+ * gasto: su ganancia ya se reconoce al vender, por el margen del item.</li>
+ * </ul>
+ *
+ * Exactamente uno de {@link #cuentaProveedor}/{@link #distribuidora} esta seteado, segun tipo --
+ * mismo patron que el destinatario de un Remito segun re_tipo.
+ *
+ * {@link #notaCredito} es ortogonal al tipo: una nota de credito de cualquiera de los dos reduce
+ * la deuda en vez de sumarla, y no se paga ni se le asignan libros -- queda aplicada apenas se
+ * carga. El signo lo pone quien suma (ver FacturasProveedorComponent.deudaTotal en el frontend);
+ * {@link #monto} siempre se guarda positivo, como el de una factura comun.
  */
 @Entity
 @Table(name = "fa_factura")
 public class Factura {
+
+	public static final String TIPO_CONSIGNACION = "CONSIGNACION";
+	public static final String TIPO_COMPRA = "COMPRA";
+
+	public static final Set<String> TIPOS = Set.of(TIPO_CONSIGNACION, TIPO_COMPRA);
 
 	@Id
 	@GeneratedValue(strategy = GenerationType.IDENTITY)
 	@Column(name = "fa_factura_k")
 	private Integer id;
 
+	@Column(name = "fa_tipo")
+	private String tipo;
+
 	@ManyToOne(cascade = {CascadeType.PERSIST, CascadeType.MERGE, CascadeType.DETACH, CascadeType.REFRESH})
 	@JoinColumn(name = "fa_cuenta_proveedor_cp")
 	private CuentaProveedor cuentaProveedor;
+
+	@ManyToOne
+	@JoinColumn(name = "fa_distribuidora_ed")
+	private Distribuidora distribuidora;
 
 	@Column(name = "fa_numero")
 	private String numero;
@@ -50,6 +79,18 @@ public class Factura {
 	@Column(name = "fa_fecha_pago")
 	private Date fechaPago;
 
+	@Column(name = "fa_nota_credito", nullable = false)
+	private boolean notaCredito;
+
+	/**
+	 * Por que medio se pago, elegido recien al pagar (ver FacturaService#marcarPagada): hasta
+	 * entonces es solo una deuda, no plata que haya salido por un medio en particular. Alimenta
+	 * la columna "Facturas" de CajaService#resumen, igual que un retiro de socio o un movimiento
+	 * manual de caja.
+	 */
+	@Column(name = "fa_medio_pago", length = 40)
+	private String medioPago;
+
 	public Integer getId() {
 		return id;
 	}
@@ -58,12 +99,28 @@ public class Factura {
 		this.id = id;
 	}
 
+	public String getTipo() {
+		return tipo;
+	}
+
+	public void setTipo(String tipo) {
+		this.tipo = tipo;
+	}
+
 	public CuentaProveedor getCuentaProveedor() {
 		return cuentaProveedor;
 	}
 
 	public void setCuentaProveedor(CuentaProveedor cuentaProveedor) {
 		this.cuentaProveedor = cuentaProveedor;
+	}
+
+	public Distribuidora getDistribuidora() {
+		return distribuidora;
+	}
+
+	public void setDistribuidora(Distribuidora distribuidora) {
+		this.distribuidora = distribuidora;
 	}
 
 	public String getNumero() {
@@ -112,5 +169,21 @@ public class Factura {
 
 	public void setFechaPago(Date fechaPago) {
 		this.fechaPago = fechaPago;
+	}
+
+	public boolean isNotaCredito() {
+		return notaCredito;
+	}
+
+	public void setNotaCredito(boolean notaCredito) {
+		this.notaCredito = notaCredito;
+	}
+
+	public String getMedioPago() {
+		return medioPago;
+	}
+
+	public void setMedioPago(String medioPago) {
+		this.medioPago = medioPago;
 	}
 }

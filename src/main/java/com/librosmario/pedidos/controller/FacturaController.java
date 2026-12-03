@@ -30,8 +30,10 @@ public class FacturaController {
 	FacturaService service;
 
 	@GetMapping(value = "/facturas")
-	public ResponseEntity<List<Factura>> buscar(@RequestParam(required = false) Integer cuentaProveedorId) {
-		return ResponseEntity.ok(service.buscar(cuentaProveedorId));
+	public ResponseEntity<List<Factura>> buscar(@RequestParam(required = false) String tipo,
+			@RequestParam(required = false) Integer cuentaProveedorId,
+			@RequestParam(required = false) Integer distribuidoraId) {
+		return ResponseEntity.ok(service.buscar(tipo, cuentaProveedorId, distribuidoraId));
 	}
 
 	@GetMapping(value = "/facturas/{id}")
@@ -51,8 +53,9 @@ public class FacturaController {
 	}
 
 	@PostMapping(value = "/facturas/{id}/pagar")
-	public ResponseEntity<Void> marcarPagada(@PathVariable Integer id, @RequestParam String fechaPago) {
-		service.marcarPagada(id, fechaPago);
+	public ResponseEntity<Void> marcarPagada(@PathVariable Integer id, @RequestParam String fechaPago,
+			@RequestParam String medioPago) {
+		service.marcarPagada(id, fechaPago, medioPago);
 		return ResponseEntity.noContent().build();
 	}
 

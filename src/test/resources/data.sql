@@ -8,8 +8,8 @@ insert into user_roles(user_id,role_id) values (1,1);
 insert into user_roles(user_id,role_id) values (1,2);
 insert into user_roles(user_id,role_id) values (2,2);
 
-insert into ed_editorial(ed_editorial_k,ed_descripcion) values (1,'Distribuidora test');
-insert into ed_editorial(ed_editorial_k,ed_descripcion) values (2,'Distribuidora test 2');
+insert into ed_editorial(ed_editorial_k,ed_descripcion,ed_compra_en_firme) values (1,'Distribuidora test',false);
+insert into ed_editorial(ed_editorial_k,ed_descripcion,ed_compra_en_firme) values (2,'Distribuidora test 2',false);
 
 insert into cl_cliente(cl_cliente_k,cl_nombre,CL_TELEFONO_MOVIL) values (1,'Cliente 1','1111111');
 insert into cl_cliente(cl_cliente_k,cl_nombre,CL_TELEFONO_MOVIL) values (2,'Cliente 2','1111111');
@@ -103,7 +103,7 @@ insert into ms_movimiento_socio(ms_movimiento_socio_k, ms_fecha, ms_socio, ms_ti
 -- Distribuidora, comercio y cuenta de proveedor dedicados a los test de cierre de caja / resultado
 -- del mes: una entidad propia, que no sea la 1 ni la 2, para no alterar los montos que otros
 -- tests ya dan por ciertos sobre esas.
-insert into ed_editorial(ed_editorial_k,ed_descripcion) values (3, 'Zz Distribuidora Cierre Test');
+insert into ed_editorial(ed_editorial_k,ed_descripcion,ed_compra_en_firme) values (3, 'Zz Distribuidora Cierre Test', false);
 insert into cm_comercio(cm_comercio_k, cm_descripcion, cm_comision) values (3, 'Zz Comercio Cierre Test', 20.0);
 insert into cp_cuenta_proveedor(cp_cuenta_proveedor_k, cp_distribuidora_ed, cp_titular, cp_margen, cp_activa) values (3, 3, NULL, 40.0, true);
 
@@ -117,7 +117,7 @@ insert into rc_recibo(rc_recibo_k, rc_remito_re, rc_fecha, rc_monto, rc_medio_pa
 -- -> nos quedamos con 1600 de ganancia, le vamos a facturar 2400. La factura ya llego y esta
 -- pagada el 15: eso es lo que sale de caja, no la venta en si.
 insert into ve_venta(ve_venta_k, ve_fecha, ve_total, ve_observaciones) values (1, '2025-12-14 10:00:00', 4000.0, 'Venta de diciembre (cuenta de proveedor)');
-insert into fa_factura(fa_factura_k, fa_cuenta_proveedor_cp, fa_numero, fa_fecha, fa_vencimiento, fa_monto, fa_pagada, fa_fecha_pago) values (1, 3, 'F-0001', '2025-12-14', '2026-01-14', 2400.0, true, '2025-12-15');
+insert into fa_factura(fa_factura_k, fa_tipo, fa_cuenta_proveedor_cp, fa_numero, fa_fecha, fa_vencimiento, fa_monto, fa_pagada, fa_fecha_pago, fa_nota_credito) values (1, 'CONSIGNACION', 3, 'F-0001', '2025-12-14', '2026-01-14', 2400.0, true, '2025-12-15', false);
 insert into vi_venta_item(vi_venta_item_k, vi_venta_ve, vi_cantidad, vi_nombre_libro, vi_isbn, vi_precio, vi_cuenta_proveedor_cp, vi_margen, vi_factura_fa) values (1, 1, 2, 'Ficciones', '978-4444444444', 2000.0, 3, 40.0, 1);
 
 -- Venta pendiente de facturar de la cuenta 2 (Sergio, margen 45%): 2 x 1000 = 2000 de tapa, sin

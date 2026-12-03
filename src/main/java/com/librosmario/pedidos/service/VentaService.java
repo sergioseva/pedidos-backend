@@ -123,20 +123,25 @@ public class VentaService {
 	}
 
 	/**
-	 * Corrige la cuenta de proveedor de un item ya vendido: la venta en si no se puede editar
-	 * (es evidencia de lo que se cobro), pero esta etiqueta es metadata de contabilidad que se
-	 * carga aparte y se puede haber marcado mal al vender. El margen se recalcula al default de
-	 * la cuenta nueva -- el de la anterior no tiene por que aplicarle.
+	 * Corrige la cuenta de proveedor de un item ya vendido, y de paso el margen: la venta en si
+	 * no se puede editar (es evidencia de lo que se cobro), pero esta es metadata de contabilidad
+	 * que se carga aparte y se puede haber marcado mal al vender. Si margenPct viene null se
+	 * recalcula al default de la cuenta nueva -- el de la anterior no tiene por que aplicarle --
+	 * pero el operador lo puede pisar con un valor propio en el mismo llamado, o corregirlo mas
+	 * adelante sin tocar la cuenta (mandando la misma cuentaProveedorId que ya tenia).
 	 *
-	 * Una vez que el item ya se asigno a una factura, queda fijo: cambiarle la cuenta despues
-	 * dejaria esa factura apuntando a libros de otro proveedor.
+	 * Una vez que el item ya se asigno a una factura, queda fijo: cambiarle la cuenta o el margen
+	 * despues dejaria esa factura con un numero que no es el que se asigno.
 	 */
 	@Transactional
-	public void actualizarCuentaProveedor(Integer ventaItemId, Integer cuentaProveedorId) {
+	public void actualizarCuentaProveedor(Integer ventaItemId, Integer cuentaProveedorId, Double margenPct) {
 		VentaItem item = ventaItemRepository.findById(ventaItemId)
 				.orElseThrow(() -> new ResourceNotFoundException("VentaItem", "id", ventaItemId));
 		if (item.getFactura() != null) {
 			throw new BadRequestException("El item ya fue asignado a una factura, no se puede cambiar el proveedor");
+		}
+		if (margenPct != null && (margenPct < 0 || margenPct > 100)) {
+			throw new BadRequestException("Margen invalido: " + margenPct);
 		}
 		if (cuentaProveedorId == null) {
 			item.setCuentaProveedor(null);
@@ -145,10 +150,11 @@ public class VentaService {
 			CuentaProveedor cuenta = cuentaProveedorRepository.findById(cuentaProveedorId)
 					.orElseThrow(() -> new ResourceNotFoundException("CuentaProveedor", "id", cuentaProveedorId));
 			item.setCuentaProveedor(cuenta);
-			item.setMargenPct(cuenta.getMargen());
+			item.setMargenPct(margenPct != null ? margenPct : cuenta.getMargen());
 		}
 		ventaItemRepository.save(item);
-		logger.info("VentaItem '{}' cambiado a cuenta de proveedor '{}'", ventaItemId, cuentaProveedorId);
+		logger.info("VentaItem '{}' cambiado a cuenta de proveedor '{}', margen '{}'",
+				ventaItemId, cuentaProveedorId, item.getMargenPct());
 	}
 
 	private void validarItem(VentaItem item) {

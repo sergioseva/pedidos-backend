@@ -97,7 +97,7 @@ public class VentaItemControllerTest {
 		String f = mockMvc.perform(post("/facturas")
 				.header("Authorization", "Bearer " + token)
 				.contentType(MediaType.APPLICATION_JSON)
-				.content("{\"cuentaProveedorId\":1,\"numero\":\"F-ITEM-1\",\"monto\":600.0}"))
+				.content("{\"tipo\":\"CONSIGNACION\",\"cuentaProveedorId\":1,\"numero\":\"F-ITEM-1\",\"monto\":600.0}"))
 				.andReturn().getResponse().getContentAsString();
 		int facturaId = ((Number) JsonPath.read(f, "$.id")).intValue();
 		mockMvc.perform(post("/facturas/" + facturaId + "/asignar")
@@ -110,6 +110,47 @@ public class VentaItemControllerTest {
 				.header("Authorization", "Bearer " + token)
 				.contentType(MediaType.APPLICATION_JSON)
 				.content("{\"cuentaProveedorId\":2}"))
+				.andExpect(status().isBadRequest());
+	}
+
+	@Test
+	void puedePisarElMargenDeLaCuentaNuevaAlCambiarDeProveedor() throws Exception {
+		int itemId = venderDeCuentaProveedor(1);
+
+		mockMvc.perform(put("/ventaitems/" + itemId + "/proveedor")
+				.header("Authorization", "Bearer " + token)
+				.contentType(MediaType.APPLICATION_JSON)
+				.content("{\"cuentaProveedorId\":2,\"margenPct\":30.0}"))
+				.andExpect(status().isNoContent());
+
+		mockMvc.perform(get("/facturas/pendientes")
+				.header("Authorization", "Bearer " + token).param("cuentaProveedorId", "2"))
+				.andExpect(jsonPath("$[?(@.libro == 'Libro de proveedor')].margenPct").value(30.0));
+	}
+
+	@Test
+	void puedeCorregirElMargenSinCambiarDeCuenta() throws Exception {
+		int itemId = venderDeCuentaProveedor(1);
+
+		mockMvc.perform(put("/ventaitems/" + itemId + "/proveedor")
+				.header("Authorization", "Bearer " + token)
+				.contentType(MediaType.APPLICATION_JSON)
+				.content("{\"cuentaProveedorId\":1,\"margenPct\":12.5}"))
+				.andExpect(status().isNoContent());
+
+		mockMvc.perform(get("/facturas/pendientes")
+				.header("Authorization", "Bearer " + token).param("cuentaProveedorId", "1"))
+				.andExpect(jsonPath("$[?(@.libro == 'Libro de proveedor')].margenPct").value(12.5));
+	}
+
+	@Test
+	void unMargenFueraDeRangoEsRechazado() throws Exception {
+		int itemId = venderDeCuentaProveedor(1);
+
+		mockMvc.perform(put("/ventaitems/" + itemId + "/proveedor")
+				.header("Authorization", "Bearer " + token)
+				.contentType(MediaType.APPLICATION_JSON)
+				.content("{\"cuentaProveedorId\":1,\"margenPct\":150.0}"))
 				.andExpect(status().isBadRequest());
 	}
 

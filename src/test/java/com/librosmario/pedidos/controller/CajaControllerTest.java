@@ -8,6 +8,8 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 
 import java.time.LocalDate;
 
+import com.jayway.jsonpath.JsonPath;
+
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -245,6 +247,34 @@ public class CajaControllerTest {
 				.andExpect(jsonPath("$[?(@.medioPago == 'EFECTIVO')].total").value(700.0));
 	}
 
+	/**
+	 * Pagar una factura (de cualquiera de los dos tipos) es plata que sale de caja por un medio
+	 * en particular, igual que un retiro de socio -- entra negativa en la columna "facturas".
+	 */
+	@Test
+	void elResumenRestaLasFacturasPagadasPorMedio() throws Exception {
+		String hoy = LocalDate.now().toString();
+		String f = mockMvc.perform(post("/facturas")
+				.header("Authorization", "Bearer " + token)
+				.contentType(MediaType.APPLICATION_JSON)
+				.content("{\"tipo\":\"COMPRA\",\"distribuidoraId\":1,\"numero\":\"FC-CAJA-1\","
+						+ "\"fecha\":\"" + hoy + "\",\"monto\":400.0}"))
+				.andReturn().getResponse().getContentAsString();
+		int facturaId = ((Number) JsonPath.read(f, "$.id")).intValue();
+
+		mockMvc.perform(post("/facturas/" + facturaId + "/pagar")
+				.header("Authorization", "Bearer " + token)
+				.param("fechaPago", hoy).param("medioPago", "EFECTIVO"))
+				.andExpect(status().isNoContent());
+
+		mockMvc.perform(get("/caja/resumen")
+				.header("Authorization", "Bearer " + token)
+				.param("fechaDesde", hoy).param("fechaHasta", hoy))
+				.andExpect(status().isOk())
+				.andExpect(jsonPath("$[?(@.medioPago == 'EFECTIVO')].facturas").value(-400.0))
+				.andExpect(jsonPath("$[?(@.medioPago == 'EFECTIVO')].total").value(-400.0));
+	}
+
 	// --- detalle ---------------------------------------------------------------------------
 
 	/** El detalle lista uno por uno los movimientos que el resumen agrupa. */
@@ -292,6 +322,33 @@ public class CajaControllerTest {
 				.andExpect(jsonPath("$[?(@.origen == 'SOCIO')].descripcion").value("Retiro - SERGIO"))
 				.andExpect(jsonPath("$[?(@.origen == 'MANUAL')].monto").value(500.0))
 				.andExpect(jsonPath("$[?(@.origen == 'MANUAL')].descripcion").value("test"));
+	}
+
+	/** Pagar una factura tiene que verse en el detalle igual que cualquier otra salida de caja. */
+	@Test
+	void elDetalleListaLaFacturaPagada() throws Exception {
+		String hoy = LocalDate.now().toString();
+		String f = mockMvc.perform(post("/facturas")
+				.header("Authorization", "Bearer " + token)
+				.contentType(MediaType.APPLICATION_JSON)
+				.content("{\"tipo\":\"COMPRA\",\"distribuidoraId\":1,\"numero\":\"FC-CAJA-2\","
+						+ "\"fecha\":\"" + hoy + "\",\"monto\":250.0}"))
+				.andReturn().getResponse().getContentAsString();
+		int facturaId = ((Number) JsonPath.read(f, "$.id")).intValue();
+
+		mockMvc.perform(post("/facturas/" + facturaId + "/pagar")
+				.header("Authorization", "Bearer " + token)
+				.param("fechaPago", hoy).param("medioPago", "TARJETA_DEBITO"))
+				.andExpect(status().isNoContent());
+
+		mockMvc.perform(get("/caja/detalle")
+				.header("Authorization", "Bearer " + token)
+				.param("fechaDesde", hoy).param("fechaHasta", hoy))
+				.andExpect(status().isOk())
+				.andExpect(jsonPath("$[?(@.origen == 'FACTURA')].monto").value(-250.0))
+				.andExpect(jsonPath("$[?(@.origen == 'FACTURA')].medioPago").value("TARJETA_DEBITO"))
+				.andExpect(jsonPath("$[?(@.origen == 'FACTURA')].descripcion")
+						.value("Pago factura FC-CAJA-2 - Distribuidora test"));
 	}
 
 	@Test

@@ -15,7 +15,10 @@ public class DistribuidoraService {
 	@Autowired
 	DistribuidoraRepository repository;
 
-	public List<Distribuidora> findAll() {
+	public List<Distribuidora> findAll(Boolean excluirCompraEnFirme) {
+		if (Boolean.TRUE.equals(excluirCompraEnFirme)) {
+			return repository.findByCompraEnFirmeFalse();
+		}
 		return repository.findAll();
 	}
 
@@ -34,6 +37,7 @@ public class DistribuidoraService {
 
 		distribuidora.setDescripcion(distribuidoraDetails.getDescripcion());
 		distribuidora.setNroCuenta(distribuidoraDetails.getNroCuenta());
+		distribuidora.setCompraEnFirme(distribuidoraDetails.isCompraEnFirme());
 
 		return repository.save(distribuidora);
 	}

@@ -11,9 +11,11 @@ import jakarta.persistence.Id;
 import jakarta.persistence.Table;
 
 /**
- * Un gasto real del negocio: sueldos, alquiler, impuestos, servicios, insumos, fletes. Nunca un
- * retiro personal de un socio -- eso es un MovimientoSocio (fase 3), no un Gasto. El costo de la
- * mercaderia comprada en firme tampoco entra aca: ya vive en Pedido/PedidoItem.
+ * Un gasto real del negocio: sueldos, alquiler, impuestos, servicios, insumos, fletes, mercaderia
+ * pagada. Nunca un retiro personal de un socio -- eso es un MovimientoSocio (fase 3), no un
+ * Gasto. El costo de mercaderia comprada en firme entra aca recien cuando se paga de verdad, via
+ * {@link FacturaCompraService#marcarPagada} -- antes de eso es solo una deuda en FacturaCompra,
+ * sin plata real salida de la libreria todavia.
  */
 @Entity
 @Table(name="ga_gasto")
@@ -25,10 +27,12 @@ public class Gasto {
 	public static final String CATEGORIA_SERVICIOS = "SERVICIOS";
 	public static final String CATEGORIA_INSUMOS = "INSUMOS";
 	public static final String CATEGORIA_FLETES = "FLETES";
+	public static final String CATEGORIA_MERCADERIA = "MERCADERIA";
 	public static final String CATEGORIA_OTROS = "OTROS";
 
 	public static final Set<String> CATEGORIAS = Set.of(CATEGORIA_SUELDOS, CATEGORIA_ALQUILER,
-			CATEGORIA_IMPUESTOS, CATEGORIA_SERVICIOS, CATEGORIA_INSUMOS, CATEGORIA_FLETES, CATEGORIA_OTROS);
+			CATEGORIA_IMPUESTOS, CATEGORIA_SERVICIOS, CATEGORIA_INSUMOS, CATEGORIA_FLETES, CATEGORIA_MERCADERIA,
+			CATEGORIA_OTROS);
 
 	@Id
 	@GeneratedValue(strategy = GenerationType.IDENTITY)

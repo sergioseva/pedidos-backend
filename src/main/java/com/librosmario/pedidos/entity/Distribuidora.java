@@ -21,6 +21,15 @@ public class Distribuidora {
   @Column(name="ed_nro_cuenta")
   private String nroCuenta;
 
+  /**
+   * Una distribuidora de la que se compra en firme (queda en stock propio) no tiene sentido como
+   * destinatario de una cuenta de proveedor (CuentaProveedor): esa es para la que vende primero y
+   * factura despues, con un margen que no aplica aca. Marcarla asi la saca de ese desplegable
+   * (ver CuentaProveedorComponent), sin afectar las demas pantallas que listan distribuidoras.
+   */
+  @Column(name="ed_compra_en_firme", nullable = false)
+  private boolean compraEnFirme;
+
 public Distribuidora() {
 
 }
@@ -49,5 +58,13 @@ public String getNroCuenta() {
 
 public void setNroCuenta(String nroCuenta) {
 	this.nroCuenta = nroCuenta;
+}
+
+public boolean isCompraEnFirme() {
+	return compraEnFirme;
+}
+
+public void setCompraEnFirme(boolean compraEnFirme) {
+	this.compraEnFirme = compraEnFirme;
 }
 }

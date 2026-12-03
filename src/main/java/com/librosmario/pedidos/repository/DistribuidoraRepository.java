@@ -15,4 +15,7 @@ public interface DistribuidoraRepository extends JpaRepository<Distribuidora, In
 	List<Distribuidora> findByNroCuentaContainingIgnoreCase(String nroCuenta);
 
 	List<Distribuidora> findByDescripcionContainingIgnoreCaseOrNroCuentaContainingIgnoreCase(String descripcion, String nroCuenta);
+
+	/** Para el desplegable de distribuidora al crear una Cuenta de Proveedor (ver DistribuidoraController). */
+	List<Distribuidora> findByCompraEnFirmeFalse();
 }

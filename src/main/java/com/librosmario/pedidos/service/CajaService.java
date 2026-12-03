@@ -16,6 +16,7 @@ import org.apache.logging.log4j.Logger;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Service;
 
+import com.librosmario.pedidos.entity.Factura;
 import com.librosmario.pedidos.entity.MedioPago;
 import com.librosmario.pedidos.entity.MovimientoCaja;
 import com.librosmario.pedidos.entity.MovimientoSocio;
@@ -27,6 +28,7 @@ import com.librosmario.pedidos.entity.Remito;
 import com.librosmario.pedidos.payload.DetalleCajaDTO;
 import com.librosmario.pedidos.payload.MovimientoCajaRequestDTO;
 import com.librosmario.pedidos.payload.ResumenCajaDTO;
+import com.librosmario.pedidos.repository.FacturaRepository;
 import com.librosmario.pedidos.repository.MovimientoCajaRepository;
 import com.librosmario.pedidos.repository.MovimientoSocioRepository;
 import com.librosmario.pedidos.repository.ReciboRepository;
@@ -55,6 +57,9 @@ public class CajaService {
 
 	@Autowired
 	MovimientoSocioRepository movimientoSocioRepository;
+
+	@Autowired
+	FacturaRepository facturaRepository;
 
 	public List<MovimientoCaja> buscar(String fechaDesde, String fechaHasta, String medioPago) {
 		SimpleDateFormat sdf = new SimpleDateFormat("yyyy-MM-dd");
@@ -134,10 +139,11 @@ public class CajaService {
 	}
 
 	/**
-	 * Lo que entro por cada medio de pago en el periodo: ventas de mostrador (calculadas, nunca
-	 * guardadas), cobros de comercios en consignacion (idem) y lo cargado a mano. fechaDesde y
-	 * fechaHasta son obligatorios aca -- a diferencia de {@link #buscar}, que sin rango trae todo
-	 * lo cargado -- porque un resumen sin periodo no significa nada.
+	 * Lo que entro y lo que salio por cada medio de pago en el periodo: ventas de mostrador
+	 * (calculadas, nunca guardadas), cobros de comercios en consignacion (idem), retiros/aportes
+	 * de socios, lo cargado a mano, y facturas pagadas. fechaDesde y fechaHasta son obligatorios
+	 * aca -- a diferencia de {@link #buscar}, que sin rango trae todo lo cargado -- porque un
+	 * resumen sin periodo no significa nada.
 	 */
 	public List<ResumenCajaDTO> resumen(String fechaDesde, String fechaHasta) {
 		Periodo periodo = parsearPeriodo(fechaDesde, fechaHasta);
@@ -150,8 +156,13 @@ public class CajaService {
 			double socios = redondear(nz(movimientoSocioRepository.totalPorMedio(medio, periodo.desdeManual,
 					periodo.hastaManual)));
 			double manual = redondear(nz(repository.totalPorMedio(medio, periodo.desdeManual, periodo.hastaManual)));
-			resultado.add(new ResumenCajaDTO(medio, ventas, consignacion, socios, manual,
-					redondear(ventas + consignacion + socios + manual)));
+			// Negativo a proposito: pagar una factura es plata que sale, sea de consignacion o de
+			// compra en firme -- esta columna no distingue tipo, a diferencia de ResultadoMensual
+			// y CierreCaja, que ya la cuentan cada uno por su lado (margen al vender / Gasto al pagar).
+			double facturas = -redondear(nz(facturaRepository.totalPagadoPorMedio(medio, periodo.desdeManual,
+					periodo.hastaManual)));
+			resultado.add(new ResumenCajaDTO(medio, ventas, consignacion, socios, manual, facturas,
+					redondear(ventas + consignacion + socios + manual + facturas)));
 		}
 		return resultado;
 	}
@@ -184,6 +195,14 @@ public class CajaService {
 		for (MovimientoCaja movimiento : repository.buscar(periodo.desdeManual, periodo.hastaManual, null)) {
 			resultado.add(new DetalleCajaDTO(DetalleCajaDTO.ORIGEN_MANUAL, movimiento.getFecha(),
 					movimiento.getMedioPago(), movimiento.getDetalle(), nz(movimiento.getMonto())));
+		}
+		for (Factura factura : facturaRepository.buscarPagadasEnRango(periodo.desdeManual, periodo.hastaManual)) {
+			String destinatario = factura.getCuentaProveedor() != null
+					? factura.getCuentaProveedor().getDistribuidora().getDescripcion()
+					: factura.getDistribuidora().getDescripcion();
+			resultado.add(new DetalleCajaDTO(DetalleCajaDTO.ORIGEN_FACTURA, factura.getFechaPago(),
+					factura.getMedioPago(), "Pago factura " + factura.getNumero() + " - " + destinatario,
+					-nz(factura.getMonto())));
 		}
 		resultado.sort((a, b) -> b.getFecha().compareTo(a.getFecha()));
 		return resultado;
