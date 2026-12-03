@@ -3,6 +3,7 @@ package com.librosmario.pedidos.controller;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.delete;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.put;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
@@ -344,6 +345,94 @@ public class FacturaControllerTest {
 				.header("Authorization", "Bearer " + token)
 				.param("fechaPago", "2025-12-20").param("medioPago", "BITCOIN"))
 				.andExpect(status().isBadRequest());
+	}
+
+	// --- Modificacion de una factura ---
+
+	@Test
+	void modificaElMontoDeUnaFacturaNoPagada() throws Exception {
+		String f = mockMvc.perform(post("/facturas")
+				.header("Authorization", "Bearer " + token)
+				.contentType(MediaType.APPLICATION_JSON)
+				.content(factura(1, "F-EDIT-1", 600.0)))
+				.andReturn().getResponse().getContentAsString();
+		int facturaId = ((Number) JsonPath.read(f, "$.id")).intValue();
+
+		mockMvc.perform(put("/facturas/" + facturaId)
+				.header("Authorization", "Bearer " + token)
+				.contentType(MediaType.APPLICATION_JSON)
+				.content("{\"numero\":\"F-EDIT-1\",\"fecha\":\"2025-12-01\",\"vencimiento\":\"2026-01-01\",\"monto\":950.0}"))
+				.andExpect(status().isOk())
+				.andExpect(jsonPath("$.monto").value(950.0));
+
+		mockMvc.perform(get("/facturas/" + facturaId)
+				.header("Authorization", "Bearer " + token))
+				.andExpect(jsonPath("$.monto").value(950.0));
+	}
+
+	@Test
+	void modificaElNumeroDeUnaFacturaDeCompra() throws Exception {
+		String f = mockMvc.perform(post("/facturas")
+				.header("Authorization", "Bearer " + token)
+				.contentType(MediaType.APPLICATION_JSON)
+				.content(facturaDeCompra(1, "FC-EDIT-1", 1000.0)))
+				.andReturn().getResponse().getContentAsString();
+		int facturaId = ((Number) JsonPath.read(f, "$.id")).intValue();
+
+		mockMvc.perform(put("/facturas/" + facturaId)
+				.header("Authorization", "Bearer " + token)
+				.contentType(MediaType.APPLICATION_JSON)
+				.content("{\"numero\":\"FC-EDIT-1-CORREGIDO\",\"monto\":1000.0}"))
+				.andExpect(status().isOk())
+				.andExpect(jsonPath("$.numero").value("FC-EDIT-1-CORREGIDO"))
+				// El tipo y la distribuidora no se tocan al editar.
+				.andExpect(jsonPath("$.tipo").value("COMPRA"))
+				.andExpect(jsonPath("$.distribuidora.id").value(1));
+	}
+
+	@Test
+	void noSePuedeModificarUnaFacturaYaPagada() throws Exception {
+		String f = mockMvc.perform(post("/facturas")
+				.header("Authorization", "Bearer " + token)
+				.contentType(MediaType.APPLICATION_JSON)
+				.content(factura(1, "F-EDIT-2", 600.0)))
+				.andReturn().getResponse().getContentAsString();
+		int facturaId = ((Number) JsonPath.read(f, "$.id")).intValue();
+		mockMvc.perform(post("/facturas/" + facturaId + "/pagar")
+				.header("Authorization", "Bearer " + token)
+				.param("fechaPago", "2025-12-20").param("medioPago", "EFECTIVO"))
+				.andExpect(status().isNoContent());
+
+		mockMvc.perform(put("/facturas/" + facturaId)
+				.header("Authorization", "Bearer " + token)
+				.contentType(MediaType.APPLICATION_JSON)
+				.content("{\"numero\":\"F-EDIT-2\",\"monto\":1.0}"))
+				.andExpect(status().isBadRequest());
+	}
+
+	@Test
+	void modificarConMontoCeroEsRechazada() throws Exception {
+		String f = mockMvc.perform(post("/facturas")
+				.header("Authorization", "Bearer " + token)
+				.contentType(MediaType.APPLICATION_JSON)
+				.content(factura(1, "F-EDIT-3", 600.0)))
+				.andReturn().getResponse().getContentAsString();
+		int facturaId = ((Number) JsonPath.read(f, "$.id")).intValue();
+
+		mockMvc.perform(put("/facturas/" + facturaId)
+				.header("Authorization", "Bearer " + token)
+				.contentType(MediaType.APPLICATION_JSON)
+				.content("{\"numero\":\"F-EDIT-3\",\"monto\":0.0}"))
+				.andExpect(status().isBadRequest());
+	}
+
+	@Test
+	void modificarUnaFacturaInexistenteEsRechazada() throws Exception {
+		mockMvc.perform(put("/facturas/999")
+				.header("Authorization", "Bearer " + token)
+				.contentType(MediaType.APPLICATION_JSON)
+				.content("{\"numero\":\"X\",\"monto\":100.0}"))
+				.andExpect(status().isNotFound());
 	}
 
 	// --- Borrado de una factura ---

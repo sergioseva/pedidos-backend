@@ -25,6 +25,7 @@ import com.librosmario.pedidos.exception.BadRequestException;
 import com.librosmario.pedidos.exception.ResourceNotFoundException;
 import com.librosmario.pedidos.payload.AsignarFacturaDTO;
 import com.librosmario.pedidos.payload.FacturaRequestDTO;
+import com.librosmario.pedidos.payload.FacturaUpdateDTO;
 import com.librosmario.pedidos.payload.PendienteFacturarDTO;
 import com.librosmario.pedidos.repository.CuentaProveedorRepository;
 import com.librosmario.pedidos.repository.DistribuidoraRepository;
@@ -101,6 +102,33 @@ public class FacturaService {
 		factura = repository.save(factura);
 		logger.info("Factura '{}' de tipo '{}' creada (notaCredito={})", factura.getId(), factura.getTipo(),
 				factura.isNotaCredito());
+		return factura;
+	}
+
+	/**
+	 * Corrige numero, fechas o monto de una factura que todavia no se pago -- el tipo y el
+	 * destinatario no se tocan aca, son estructurales. Una vez pagada queda fija: su monto ya
+	 * generó un Gasto real (si es de COMPRA) o ya entra en el cierre de caja por su cuenta (si es
+	 * de CONSIGNACION), y cambiarlo despues dejaria esos numeros desincronizados.
+	 */
+	@Transactional
+	public Factura update(Integer id, FacturaUpdateDTO dto) {
+		Factura factura = findById(id);
+		if (factura.isPagada()) {
+			throw new BadRequestException("No se puede modificar una factura ya pagada");
+		}
+		if (dto.getNumero() == null || dto.getNumero().trim().isEmpty()) {
+			throw new BadRequestException("Falta el numero de factura");
+		}
+		if (dto.getMonto() == null || dto.getMonto() <= 0) {
+			throw new BadRequestException("El monto tiene que ser mayor a cero");
+		}
+		factura.setNumero(dto.getNumero().trim());
+		factura.setFecha(parseFecha(dto.getFecha()));
+		factura.setVencimiento(parseFecha(dto.getVencimiento()));
+		factura.setMonto(dto.getMonto());
+		factura = repository.save(factura);
+		logger.info("Factura '{}' modificada", factura.getId());
 		return factura;
 	}
 
