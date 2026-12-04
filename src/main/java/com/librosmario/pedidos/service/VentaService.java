@@ -10,6 +10,7 @@ import java.util.List;
 import org.apache.logging.log4j.LogManager;
 import org.apache.logging.log4j.Logger;
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.data.domain.Sort;
 import org.springframework.data.jpa.domain.Specification;
 import org.springframework.security.core.Authentication;
 import org.springframework.security.core.context.SecurityContextHolder;
@@ -184,13 +185,16 @@ public class VentaService {
 				.orElseThrow(() -> new ResourceNotFoundException("Venta", "id", id));
 	}
 
+	/** Mas nueva primero: es lo que importa ver de entrada en un listado de ventas. */
+	private static final Sort ORDEN_MAS_NUEVA_PRIMERO = Sort.by(Sort.Direction.DESC, "fecha");
+
 	public List<Venta> findByAll(String libro, String cliente, String isbn, String fechaDesde, String fechaHasta) {
 		Specification<Venta> specification = Specification
 				.where(libro == null || libro.isEmpty() ? null : VentaSpecifications.itemLibroContains(libro))
 				.and(cliente == null || cliente.isEmpty() ? null : VentaSpecifications.clienteContains(cliente))
 				.and(isbn == null || isbn.isEmpty() ? null : VentaSpecifications.itemIsbnEquals(isbn));
 		specification = addDates(specification, fechaDesde, fechaHasta);
-		return repository.findAll(specification);
+		return repository.findAll(specification, ORDEN_MAS_NUEVA_PRIMERO);
 	}
 
 	public List<Venta> findByAny(String expression, String fechaDesde, String fechaHasta) {
@@ -203,7 +207,7 @@ public class VentaService {
 		}
 		specification = addDates(specification == null ? Specification.where(null) : specification,
 				fechaDesde, fechaHasta);
-		return repository.findAll(specification);
+		return repository.findAll(specification, ORDEN_MAS_NUEVA_PRIMERO);
 	}
 
 	/**

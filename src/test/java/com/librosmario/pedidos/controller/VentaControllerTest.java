@@ -291,6 +291,27 @@ public class VentaControllerTest {
 				.andExpect(jsonPath("$.ticketPromedio").value(125.0));
 	}
 
+	/** El reclamo original: el listado traia las ventas en cualquier orden, no la mas nueva primero. */
+	@Test
+	void findByAnyTraeLaMasNuevaPrimero() throws Exception {
+		mockMvc.perform(post("/ventas")
+				.header("Authorization", "Bearer " + vendedorToken)
+				.contentType(MediaType.APPLICATION_JSON)
+				.content(ventaJson("", item("1", "Primera venta", 1, 10.0))))
+				.andExpect(status().isCreated());
+		mockMvc.perform(post("/ventas")
+				.header("Authorization", "Bearer " + vendedorToken)
+				.contentType(MediaType.APPLICATION_JSON)
+				.content(ventaJson("", item("2", "Segunda venta", 1, 10.0))))
+				.andExpect(status().isCreated());
+
+		mockMvc.perform(get("/ventas/search/findByAny")
+				.header("Authorization", "Bearer " + adminToken))
+				.andExpect(status().isOk())
+				.andExpect(jsonPath("$[0].items[0].libro").value("Segunda venta"))
+				.andExpect(jsonPath("$[1].items[0].libro").value("Primera venta"));
+	}
+
 	@Test
 	void buscaVentasPorIsbn() throws Exception {
 		mockMvc.perform(post("/ventas")
