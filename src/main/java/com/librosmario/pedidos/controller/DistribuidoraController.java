@@ -14,7 +14,6 @@ import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.PutMapping;
 import org.springframework.web.bind.annotation.RequestBody;
-import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
 import org.springframework.web.server.ResponseStatusException;
 
@@ -29,16 +28,9 @@ public class DistribuidoraController {
 	@Autowired
 	DistribuidoraService service;
 
-	/**
-	 * excluirCompraEnFirme es para el desplegable de distribuidora al crear una Cuenta de
-	 * Proveedor: esa cuenta no tiene sentido para una distribuidora de la que se compra en firme.
-	 * Las demas pantallas (Pedidos, Remitos, el listado de distribuidoras) lo dejan afuera y
-	 * siguen viendo todas.
-	 */
 	@GetMapping(value = "/distribuidoras")
-	public ResponseEntity<List<Distribuidora>> getAll(
-			@RequestParam(required = false) Boolean excluirCompraEnFirme) {
-		List<Distribuidora> distribuidoras = service.findAll(excluirCompraEnFirme);
+	public ResponseEntity<List<Distribuidora>> getAll() {
+		List<Distribuidora> distribuidoras = service.findAll();
 		return ResponseEntity.ok(distribuidoras);
 	}
 

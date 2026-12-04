@@ -1,21 +1,23 @@
 package com.librosmario.pedidos.payload;
 
 /**
- * Alta de una factura, de consignacion (lleva cuentaProveedorId) o de compra en firme (lleva
- * distribuidoraId) segun tipo. Las fechas viajan como String ("yyyy-MM-dd") y no como Date:
- * Jackson deserializa un Date a medianoche UTC, y con el JVM en America/Argentina/Buenos_Aires
- * eso corre la fecha medio dia para atras -- mismo problema ya resuelto en Gasto y MovimientoSocio.
+ * Alta de una factura: tipo (consignacion o compra en firme) y cuentaProveedorId, la cuenta
+ * destinataria en los dos casos -- el mismo proveedor puede facturar de las dos formas segun la
+ * cuenta que use (Librum-Sergio, Librum-Natalia), asi que la cuenta no depende del tipo. Las
+ * fechas viajan como String ("yyyy-MM-dd") y no como Date: Jackson deserializa un Date a
+ * medianoche UTC, y con el JVM en America/Argentina/Buenos_Aires eso corre la fecha medio dia
+ * para atras -- mismo problema ya resuelto en Gasto y MovimientoSocio.
  */
 public class FacturaRequestDTO {
 
 	private String tipo;
 	private Integer cuentaProveedorId;
-	private Integer distribuidoraId;
 	private String numero;
 	private String fecha;
 	private String vencimiento;
 	private Double monto;
 	private Boolean notaCredito;
+	private Boolean aplicada;
 
 	public String getTipo() {
 		return tipo;
@@ -31,14 +33,6 @@ public class FacturaRequestDTO {
 
 	public void setCuentaProveedorId(Integer cuentaProveedorId) {
 		this.cuentaProveedorId = cuentaProveedorId;
-	}
-
-	public Integer getDistribuidoraId() {
-		return distribuidoraId;
-	}
-
-	public void setDistribuidoraId(Integer distribuidoraId) {
-		this.distribuidoraId = distribuidoraId;
 	}
 
 	public String getNumero() {
@@ -79,5 +73,13 @@ public class FacturaRequestDTO {
 
 	public void setNotaCredito(Boolean notaCredito) {
 		this.notaCredito = notaCredito;
+	}
+
+	public Boolean getAplicada() {
+		return aplicada;
+	}
+
+	public void setAplicada(Boolean aplicada) {
+		this.aplicada = aplicada;
 	}
 }

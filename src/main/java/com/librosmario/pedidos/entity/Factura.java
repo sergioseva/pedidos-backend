@@ -14,22 +14,21 @@ import jakarta.persistence.ManyToOne;
 import jakarta.persistence.Table;
 
 /**
- * Una factura real de una distribuidora, de dos tipos segun {@link #tipo}:
+ * Una factura real de una {@link #cuentaProveedor}, de dos tipos segun {@link #tipo} -- la misma
+ * cuenta puede facturar de las dos formas segun la factura, nunca es una propiedad fija de la
+ * cuenta:
  *
  * <ul>
  * <li>{@link #TIPO_CONSIGNACION}: la distribuidora vende primero y factura despues (ver
  * {@link VentaItem#getCuentaProveedor()}). No hay remito ni stock de por medio; recien con esta
- * factura hay una deuda real. El destinatario es {@link #cuentaProveedor}, y los libros vendidos
- * de esa cuenta se le asignan desde "Pendientes de Facturar".</li>
- * <li>{@link #TIPO_COMPRA}: mercaderia comprada en firme para quedar en stock propio. El
- * destinatario es {@link #distribuidora}; no hay libros para asignarle, y al pagarla se registra
- * un {@link Gasto} de categoria {@link Gasto#CATEGORIA_MERCADERIA} por el mismo monto -- recien
- * ahi sale plata real y se descuenta de la ganancia. Una factura de consignacion no genera ese
- * gasto: su ganancia ya se reconoce al vender, por el margen del item.</li>
+ * factura hay una deuda real. Los libros vendidos de esa cuenta se le asignan desde "Pendientes
+ * de Facturar".</li>
+ * <li>{@link #TIPO_COMPRA}: mercaderia comprada en firme para quedar en stock propio. No hay
+ * libros para asignarle, y al pagarla se registra un {@link Gasto} de categoria
+ * {@link Gasto#CATEGORIA_MERCADERIA} por el mismo monto -- recien ahi sale plata real y se
+ * descuenta de la ganancia. Una factura de consignacion no genera ese gasto: su ganancia ya se
+ * reconoce al vender, por el margen del item.</li>
  * </ul>
- *
- * Exactamente uno de {@link #cuentaProveedor}/{@link #distribuidora} esta seteado, segun tipo --
- * mismo patron que el destinatario de un Remito segun re_tipo.
  *
  * {@link #notaCredito} es ortogonal al tipo: una nota de credito de cualquiera de los dos reduce
  * la deuda en vez de sumarla, y no se paga ni se le asignan libros -- queda aplicada apenas se
@@ -57,10 +56,6 @@ public class Factura {
 	@JoinColumn(name = "fa_cuenta_proveedor_cp")
 	private CuentaProveedor cuentaProveedor;
 
-	@ManyToOne
-	@JoinColumn(name = "fa_distribuidora_ed")
-	private Distribuidora distribuidora;
-
 	@Column(name = "fa_numero")
 	private String numero;
 
@@ -81,6 +76,14 @@ public class Factura {
 
 	@Column(name = "fa_nota_credito", nullable = false)
 	private boolean notaCredito;
+
+	/**
+	 * Solo tiene sentido en una nota de credito: si ya se la uso para cubrir parte de un pago
+	 * real, o todavia esta pendiente de usar. Es una aclaracion manual (ver
+	 * FacturaService#marcarAplicada) -- el sistema no la infiere de ningun pago en particular.
+	 */
+	@Column(name = "fa_aplicada", nullable = false)
+	private boolean aplicada;
 
 	/**
 	 * Por que medio se pago, elegido recien al pagar (ver FacturaService#marcarPagada): hasta
@@ -113,14 +116,6 @@ public class Factura {
 
 	public void setCuentaProveedor(CuentaProveedor cuentaProveedor) {
 		this.cuentaProveedor = cuentaProveedor;
-	}
-
-	public Distribuidora getDistribuidora() {
-		return distribuidora;
-	}
-
-	public void setDistribuidora(Distribuidora distribuidora) {
-		this.distribuidora = distribuidora;
 	}
 
 	public String getNumero() {
@@ -185,5 +180,13 @@ public class Factura {
 
 	public void setMedioPago(String medioPago) {
 		this.medioPago = medioPago;
+	}
+
+	public boolean isAplicada() {
+		return aplicada;
+	}
+
+	public void setAplicada(boolean aplicada) {
+		this.aplicada = aplicada;
 	}
 }

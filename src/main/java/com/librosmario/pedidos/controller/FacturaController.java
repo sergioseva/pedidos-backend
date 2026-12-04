@@ -66,6 +66,12 @@ public class FacturaController {
 		return ResponseEntity.noContent().build();
 	}
 
+	/** Aclara si una nota de credito ya se uso para cubrir parte de un pago real. */
+	@PostMapping(value = "/facturas/{id}/aplicada")
+	public ResponseEntity<Factura> marcarAplicada(@PathVariable Integer id, @RequestParam boolean aplicada) {
+		return ResponseEntity.ok(service.marcarAplicada(id, aplicada));
+	}
+
 	/** Lo vendido de una cuenta de proveedor que todavia no se asigno a ninguna factura. */
 	@GetMapping(value = "/facturas/pendientes")
 	public ResponseEntity<List<PendienteFacturarDTO>> pendientesDeFacturar(

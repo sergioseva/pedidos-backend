@@ -53,24 +53,6 @@ public class DistribuidoraControllerTest {
 				.andExpect(jsonPath("$[0].descripcion").value("Distribuidora test"));
 	}
 
-	/** Para el desplegable de distribuidora al crear una Cuenta de Proveedor. */
-	@Test
-	void excluirCompraEnFirmeDejaAfueraLasMarcadasAsi() throws Exception {
-		mockMvc.perform(post("/distribuidoras")
-				.header("Authorization", "Bearer " + token)
-				.contentType(MediaType.APPLICATION_JSON)
-				.content("{\"descripcion\":\"Barco de Papel\",\"compraEnFirme\":true}"))
-				.andExpect(status().isCreated());
-
-		mockMvc.perform(get("/distribuidoras")
-				.header("Authorization", "Bearer " + token))
-				.andExpect(jsonPath("$[?(@.descripcion == 'Barco de Papel')]").isNotEmpty());
-
-		mockMvc.perform(get("/distribuidoras")
-				.header("Authorization", "Bearer " + token).param("excluirCompraEnFirme", "true"))
-				.andExpect(jsonPath("$[?(@.descripcion == 'Barco de Papel')]").isEmpty());
-	}
-
 	@Test
 	void getDistribuidoraById() throws Exception {
 		mockMvc.perform(get("/distribuidoras/1")

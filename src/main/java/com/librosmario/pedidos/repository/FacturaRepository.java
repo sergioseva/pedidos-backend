@@ -14,14 +14,14 @@ import com.librosmario.pedidos.entity.Factura;
 public interface FacturaRepository extends JpaRepository<Factura, Integer> {
 
 	/**
-	 * Sin JOIN a cuentaProveedor/distribuidora: para una factura de COMPRA cuentaProveedor es
-	 * null (y para una de CONSIGNACION, distribuidora), asi que un INNER JOIN a cualquiera de
-	 * los dos dejaria afuera a la mitad de las filas segun el tipo.
+	 * distribuidoraId filtra por la distribuidora de la cuenta de proveedor (no hay un FK propio
+	 * a Distribuidora): una misma distribuidora puede tener mas de una cuenta segun el titular
+	 * (Librum-Sergio, Librum-Natalia), y este filtro trae las facturas de cualquiera de ellas.
 	 */
 	@Query("SELECT f FROM Factura f"
 			+ " WHERE (:tipo IS NULL OR f.tipo = :tipo)"
-			+ "   AND (:cuentaProveedorId IS NULL OR (f.cuentaProveedor IS NOT NULL AND f.cuentaProveedor.id = :cuentaProveedorId))"
-			+ "   AND (:distribuidoraId IS NULL OR (f.distribuidora IS NOT NULL AND f.distribuidora.id = :distribuidoraId))"
+			+ "   AND (:cuentaProveedorId IS NULL OR f.cuentaProveedor.id = :cuentaProveedorId)"
+			+ "   AND (:distribuidoraId IS NULL OR f.cuentaProveedor.distribuidora.id = :distribuidoraId)"
 			+ " ORDER BY f.pagada ASC, f.vencimiento ASC")
 	List<Factura> buscar(@Param("tipo") String tipo, @Param("cuentaProveedorId") Integer cuentaProveedorId,
 			@Param("distribuidoraId") Integer distribuidoraId);

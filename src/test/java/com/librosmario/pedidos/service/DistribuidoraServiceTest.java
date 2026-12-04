@@ -22,24 +22,8 @@ public class DistribuidoraServiceTest {
 
 	@Test
 	public void shouldFindAll() {
-		List<Distribuidora> distribuidoras = service.findAll(null);
+		List<Distribuidora> distribuidoras = service.findAll();
 		assertThat(distribuidoras).hasSizeGreaterThanOrEqualTo(2);
-	}
-
-	/** Para el desplegable de distribuidora al crear una Cuenta de Proveedor. */
-	@Test
-	@Transactional
-	public void shouldExcludeCompraEnFirmeWhenAsked() {
-		Distribuidora compraEnFirme = new Distribuidora();
-		compraEnFirme.setDescripcion("Barco de Papel");
-		compraEnFirme.setCompraEnFirme(true);
-		service.create(compraEnFirme);
-
-		List<Distribuidora> todas = service.findAll(null);
-		List<Distribuidora> sinCompraEnFirme = service.findAll(true);
-
-		assertThat(todas).anyMatch(d -> d.getDescripcion().equals("Barco de Papel"));
-		assertThat(sinCompraEnFirme).noneMatch(d -> d.getDescripcion().equals("Barco de Papel"));
 	}
 
 	@Test
@@ -77,26 +61,6 @@ public class DistribuidoraServiceTest {
 		Distribuidora updated = service.update(1, details);
 		assertThat(updated.getDescripcion()).isEqualTo("Updated Descripcion");
 		assertThat(updated.getNroCuenta()).isEqualTo("99999");
-	}
-
-	/**
-	 * Mismo tipo de bug que ya paso con Comercio.cm_comision (ver CLAUDE.md): un campo nuevo que
-	 * el service no copia en update() se guarda bien al crear pero se pierde en cuanto se edita.
-	 */
-	@Test
-	@Transactional
-	public void shouldCopyCompraEnFirmeOnUpdate() {
-		Distribuidora d = new Distribuidora();
-		d.setDescripcion("Barco de Papel");
-		d.setCompraEnFirme(true);
-		Distribuidora created = service.create(d);
-
-		Distribuidora details = new Distribuidora();
-		details.setDescripcion("Barco de Papel");
-		details.setCompraEnFirme(false);
-		Distribuidora updated = service.update(created.getId(), details);
-
-		assertThat(updated.isCompraEnFirme()).isFalse();
 	}
 
 	@Test

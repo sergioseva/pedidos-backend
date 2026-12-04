@@ -16,7 +16,6 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
 import com.librosmario.pedidos.entity.CuentaProveedor;
-import com.librosmario.pedidos.entity.Distribuidora;
 import com.librosmario.pedidos.entity.Factura;
 import com.librosmario.pedidos.entity.Gasto;
 import com.librosmario.pedidos.entity.MedioPago;
@@ -28,7 +27,6 @@ import com.librosmario.pedidos.payload.FacturaRequestDTO;
 import com.librosmario.pedidos.payload.FacturaUpdateDTO;
 import com.librosmario.pedidos.payload.PendienteFacturarDTO;
 import com.librosmario.pedidos.repository.CuentaProveedorRepository;
-import com.librosmario.pedidos.repository.DistribuidoraRepository;
 import com.librosmario.pedidos.repository.FacturaRepository;
 import com.librosmario.pedidos.repository.GastoRepository;
 import com.librosmario.pedidos.repository.VentaItemRepository;
@@ -43,9 +41,6 @@ public class FacturaService {
 
 	@Autowired
 	CuentaProveedorRepository cuentaProveedorRepository;
-
-	@Autowired
-	DistribuidoraRepository distribuidoraRepository;
 
 	@Autowired
 	VentaItemRepository ventaItemRepository;
@@ -63,12 +58,15 @@ public class FacturaService {
 	}
 
 	/**
-	 * De CONSIGNACION (cuentaProveedorId) o de COMPRA (distribuidoraId) segun dto.getTipo(); el
-	 * resto de la carga es igual para las dos.
+	 * Siempre con una cuentaProveedorId, sea el tipo que sea: la misma cuenta puede facturar de
+	 * consignacion o de compra en firme segun la factura, nunca es una propiedad fija de la cuenta.
 	 */
 	public Factura create(FacturaRequestDTO dto) {
 		if (dto.getTipo() == null || !Factura.TIPOS.contains(dto.getTipo())) {
 			throw new BadRequestException("Tipo de factura invalido: " + dto.getTipo());
+		}
+		if (dto.getCuentaProveedorId() == null) {
+			throw new BadRequestException("Falta la cuenta de proveedor");
 		}
 		if (dto.getNumero() == null || dto.getNumero().trim().isEmpty()) {
 			throw new BadRequestException("Falta el numero de factura");
@@ -76,29 +74,18 @@ public class FacturaService {
 		if (dto.getMonto() == null || dto.getMonto() <= 0) {
 			throw new BadRequestException("El monto tiene que ser mayor a cero");
 		}
+		CuentaProveedor cuentaProveedor = cuentaProveedorRepository.findById(dto.getCuentaProveedorId())
+				.orElseThrow(() -> new ResourceNotFoundException("CuentaProveedor", "id", dto.getCuentaProveedorId()));
 
 		Factura factura = new Factura();
 		factura.setTipo(dto.getTipo());
-		if (Factura.TIPO_CONSIGNACION.equals(dto.getTipo())) {
-			if (dto.getCuentaProveedorId() == null) {
-				throw new BadRequestException("Falta la cuenta de proveedor");
-			}
-			CuentaProveedor cuentaProveedor = cuentaProveedorRepository.findById(dto.getCuentaProveedorId())
-					.orElseThrow(() -> new ResourceNotFoundException("CuentaProveedor", "id", dto.getCuentaProveedorId()));
-			factura.setCuentaProveedor(cuentaProveedor);
-		} else {
-			if (dto.getDistribuidoraId() == null) {
-				throw new BadRequestException("Falta la distribuidora");
-			}
-			Distribuidora distribuidora = distribuidoraRepository.findById(dto.getDistribuidoraId())
-					.orElseThrow(() -> new ResourceNotFoundException("Distribuidora", "id", dto.getDistribuidoraId()));
-			factura.setDistribuidora(distribuidora);
-		}
+		factura.setCuentaProveedor(cuentaProveedor);
 		factura.setNumero(dto.getNumero().trim());
 		factura.setFecha(parseFecha(dto.getFecha()));
 		factura.setVencimiento(parseFecha(dto.getVencimiento()));
 		factura.setMonto(dto.getMonto());
 		factura.setNotaCredito(Boolean.TRUE.equals(dto.getNotaCredito()));
+		factura.setAplicada(Boolean.TRUE.equals(dto.getAplicada()));
 		factura = repository.save(factura);
 		logger.info("Factura '{}' de tipo '{}' creada (notaCredito={})", factura.getId(), factura.getTipo(),
 				factura.isNotaCredito());
@@ -106,10 +93,13 @@ public class FacturaService {
 	}
 
 	/**
-	 * Corrige numero, fechas o monto de una factura que todavia no se pago -- el tipo y el
-	 * destinatario no se tocan aca, son estructurales. Una vez pagada queda fija: su monto ya
-	 * generó un Gasto real (si es de COMPRA) o ya entra en el cierre de caja por su cuenta (si es
-	 * de CONSIGNACION), y cambiarlo despues dejaria esos numeros desincronizados.
+	 * Corrige numero, fechas, monto y tipo de una factura que todavia no se pago. El destinatario
+	 * (cuentaProveedorId) no se toca aca: es estructural, y cambiarlo despues de cargada dejaria
+	 * libros ya asignados apuntando a otra cuenta. El tipo si se puede corregir, salvo que ya
+	 * tenga libros asignados -- esos solo tienen sentido si la factura sigue siendo de
+	 * consignacion. Una vez pagada la factura queda fija del todo: su monto ya generó un Gasto
+	 * real (si es de COMPRA) o ya entra en el cierre de caja por su cuenta (si es de
+	 * CONSIGNACION), y cambiar cualquier dato despues dejaria esos numeros desincronizados.
 	 */
 	@Transactional
 	public Factura update(Integer id, FacturaUpdateDTO dto) {
@@ -117,12 +107,20 @@ public class FacturaService {
 		if (factura.isPagada()) {
 			throw new BadRequestException("No se puede modificar una factura ya pagada");
 		}
+		if (dto.getTipo() == null || !Factura.TIPOS.contains(dto.getTipo())) {
+			throw new BadRequestException("Tipo de factura invalido: " + dto.getTipo());
+		}
+		if (!dto.getTipo().equals(factura.getTipo()) && ventaItemRepository.existsByFacturaId(id)) {
+			throw new BadRequestException(
+					"No se puede cambiar el tipo: ya tiene libros asignados, que solo aplican a consignacion");
+		}
 		if (dto.getNumero() == null || dto.getNumero().trim().isEmpty()) {
 			throw new BadRequestException("Falta el numero de factura");
 		}
 		if (dto.getMonto() == null || dto.getMonto() <= 0) {
 			throw new BadRequestException("El monto tiene que ser mayor a cero");
 		}
+		factura.setTipo(dto.getTipo());
 		factura.setNumero(dto.getNumero().trim());
 		factura.setFecha(parseFecha(dto.getFecha()));
 		factura.setVencimiento(parseFecha(dto.getVencimiento()));
@@ -188,10 +186,27 @@ public class FacturaService {
 			gasto.setFecha(fecha);
 			gasto.setCategoria(Gasto.CATEGORIA_MERCADERIA);
 			gasto.setMonto(factura.getMonto());
-			gasto.setDetalle("Factura " + factura.getNumero() + " - " + factura.getDistribuidora().getDescripcion());
+			gasto.setDetalle("Factura " + factura.getNumero() + " - " + descripcionCuenta(factura.getCuentaProveedor()));
 			gastoRepository.save(gasto);
 		}
 		logger.info("Factura '{}' marcada como pagada", id);
+	}
+
+	/**
+	 * Aclara si una nota de credito ya se uso para cubrir parte de un pago real, o si todavia
+	 * esta pendiente de usar. Es manual a proposito: el sistema no sabe, ni le corresponde
+	 * adivinar, contra que pago en particular se la aplico.
+	 */
+	@Transactional
+	public Factura marcarAplicada(Integer id, boolean aplicada) {
+		Factura factura = findById(id);
+		if (!factura.isNotaCredito()) {
+			throw new BadRequestException("Solo una nota de credito se puede marcar como aplicada");
+		}
+		factura.setAplicada(aplicada);
+		factura = repository.save(factura);
+		logger.info("Factura '{}' marcada como aplicada={}", id, aplicada);
+		return factura;
 	}
 
 	/** Lo vendido de una cuenta de proveedor que todavia no se asigno a ninguna factura. */
@@ -220,7 +235,7 @@ public class FacturaService {
 		if (factura.isNotaCredito()) {
 			throw new BadRequestException("Una nota de credito no tiene libros pendientes para asignar");
 		}
-		if (factura.getCuentaProveedor() == null) {
+		if (!Factura.TIPO_CONSIGNACION.equals(factura.getTipo())) {
 			throw new BadRequestException("Esta factura es de compra en firme, no tiene libros pendientes para asignar");
 		}
 		if (pedido.getItems() == null || pedido.getItems().isEmpty()) {
@@ -258,6 +273,12 @@ public class FacturaService {
 		}
 		ventaItemRepository.saveAll(items);
 		logger.info("Factura '{}' asignada a {} items", facturaId, items.size());
+	}
+
+	/** Mismo formato que FacturasProveedorComponent.destinatario en el frontend. */
+	private String descripcionCuenta(CuentaProveedor cuenta) {
+		String base = cuenta.getDistribuidora().getDescripcion();
+		return cuenta.getTitular() != null ? base + " (" + cuenta.getTitular() + ")" : base;
 	}
 
 	private Date parseFecha(String fecha) {

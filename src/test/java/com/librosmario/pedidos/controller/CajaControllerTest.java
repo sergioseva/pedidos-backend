@@ -257,7 +257,7 @@ public class CajaControllerTest {
 		String f = mockMvc.perform(post("/facturas")
 				.header("Authorization", "Bearer " + token)
 				.contentType(MediaType.APPLICATION_JSON)
-				.content("{\"tipo\":\"COMPRA\",\"distribuidoraId\":1,\"numero\":\"FC-CAJA-1\","
+				.content("{\"tipo\":\"COMPRA\",\"cuentaProveedorId\":1,\"numero\":\"FC-CAJA-1\","
 						+ "\"fecha\":\"" + hoy + "\",\"monto\":400.0}"))
 				.andReturn().getResponse().getContentAsString();
 		int facturaId = ((Number) JsonPath.read(f, "$.id")).intValue();
@@ -331,7 +331,7 @@ public class CajaControllerTest {
 		String f = mockMvc.perform(post("/facturas")
 				.header("Authorization", "Bearer " + token)
 				.contentType(MediaType.APPLICATION_JSON)
-				.content("{\"tipo\":\"COMPRA\",\"distribuidoraId\":1,\"numero\":\"FC-CAJA-2\","
+				.content("{\"tipo\":\"COMPRA\",\"cuentaProveedorId\":1,\"numero\":\"FC-CAJA-2\","
 						+ "\"fecha\":\"" + hoy + "\",\"monto\":250.0}"))
 				.andReturn().getResponse().getContentAsString();
 		int facturaId = ((Number) JsonPath.read(f, "$.id")).intValue();

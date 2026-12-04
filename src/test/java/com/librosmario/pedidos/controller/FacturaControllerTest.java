@@ -57,9 +57,9 @@ public class FacturaControllerTest {
 				+ "\"fecha\":\"2025-12-01\",\"vencimiento\":\"2026-01-01\",\"monto\":" + monto + "}";
 	}
 
-	/** Distribuidora 1 ya existe en data.sql (ver venderDeCuentaProveedor mas abajo). */
-	private String facturaDeCompra(Integer distribuidoraId, String numero, double monto) {
-		return "{\"tipo\":\"COMPRA\",\"distribuidoraId\":" + distribuidoraId + ",\"numero\":\"" + numero + "\","
+	/** Misma cuenta de proveedor que para consignacion: el tipo no decide la cuenta, decide la factura. */
+	private String facturaDeCompra(Integer cuentaProveedorId, String numero, double monto) {
+		return "{\"tipo\":\"COMPRA\",\"cuentaProveedorId\":" + cuentaProveedorId + ",\"numero\":\"" + numero + "\","
 				+ "\"fecha\":\"2025-12-01\",\"vencimiento\":\"2026-01-01\",\"monto\":" + monto + "}";
 	}
 
@@ -361,7 +361,8 @@ public class FacturaControllerTest {
 		mockMvc.perform(put("/facturas/" + facturaId)
 				.header("Authorization", "Bearer " + token)
 				.contentType(MediaType.APPLICATION_JSON)
-				.content("{\"numero\":\"F-EDIT-1\",\"fecha\":\"2025-12-01\",\"vencimiento\":\"2026-01-01\",\"monto\":950.0}"))
+				.content("{\"tipo\":\"CONSIGNACION\",\"numero\":\"F-EDIT-1\",\"fecha\":\"2025-12-01\","
+						+ "\"vencimiento\":\"2026-01-01\",\"monto\":950.0}"))
 				.andExpect(status().isOk())
 				.andExpect(jsonPath("$.monto").value(950.0));
 
@@ -382,12 +383,69 @@ public class FacturaControllerTest {
 		mockMvc.perform(put("/facturas/" + facturaId)
 				.header("Authorization", "Bearer " + token)
 				.contentType(MediaType.APPLICATION_JSON)
-				.content("{\"numero\":\"FC-EDIT-1-CORREGIDO\",\"monto\":1000.0}"))
+				.content("{\"tipo\":\"COMPRA\",\"numero\":\"FC-EDIT-1-CORREGIDO\",\"monto\":1000.0}"))
 				.andExpect(status().isOk())
 				.andExpect(jsonPath("$.numero").value("FC-EDIT-1-CORREGIDO"))
-				// El tipo y la distribuidora no se tocan al editar.
+				// La cuenta de proveedor no se toca al editar.
 				.andExpect(jsonPath("$.tipo").value("COMPRA"))
-				.andExpect(jsonPath("$.distribuidora.id").value(1));
+				.andExpect(jsonPath("$.cuentaProveedor.id").value(1));
+	}
+
+	/** El pedido que dio origen a esto: poder corregir si una factura es de consignacion o de compra en firme. */
+	@Test
+	void modificaElTipoDeUnaFacturaNoPagadaSinLibrosAsignados() throws Exception {
+		String f = mockMvc.perform(post("/facturas")
+				.header("Authorization", "Bearer " + token)
+				.contentType(MediaType.APPLICATION_JSON)
+				.content(factura(1, "F-EDIT-TIPO-1", 600.0)))
+				.andReturn().getResponse().getContentAsString();
+		int facturaId = ((Number) JsonPath.read(f, "$.id")).intValue();
+
+		mockMvc.perform(put("/facturas/" + facturaId)
+				.header("Authorization", "Bearer " + token)
+				.contentType(MediaType.APPLICATION_JSON)
+				.content("{\"tipo\":\"COMPRA\",\"numero\":\"F-EDIT-TIPO-1\",\"monto\":600.0}"))
+				.andExpect(status().isOk())
+				.andExpect(jsonPath("$.tipo").value("COMPRA"));
+	}
+
+	/** Si ya tiene libros asignados, solo tiene sentido seguir siendo de consignacion. */
+	@Test
+	void noSePuedeCambiarAFaCompraUnaFacturaConLibrosYaAsignados() throws Exception {
+		int itemId = venderDeCuentaProveedor(1, 1, 1000.0);
+		String f = mockMvc.perform(post("/facturas")
+				.header("Authorization", "Bearer " + token)
+				.contentType(MediaType.APPLICATION_JSON)
+				.content(factura(1, "F-EDIT-TIPO-2", 600.0)))
+				.andReturn().getResponse().getContentAsString();
+		int facturaId = ((Number) JsonPath.read(f, "$.id")).intValue();
+		mockMvc.perform(post("/facturas/" + facturaId + "/asignar")
+				.header("Authorization", "Bearer " + token)
+				.contentType(MediaType.APPLICATION_JSON)
+				.content("{\"items\":[{\"ventaItemId\":" + itemId + "}]}"))
+				.andExpect(status().isNoContent());
+
+		mockMvc.perform(put("/facturas/" + facturaId)
+				.header("Authorization", "Bearer " + token)
+				.contentType(MediaType.APPLICATION_JSON)
+				.content("{\"tipo\":\"COMPRA\",\"numero\":\"F-EDIT-TIPO-2\",\"monto\":600.0}"))
+				.andExpect(status().isBadRequest());
+	}
+
+	@Test
+	void modificarSinTipoEsRechazada() throws Exception {
+		String f = mockMvc.perform(post("/facturas")
+				.header("Authorization", "Bearer " + token)
+				.contentType(MediaType.APPLICATION_JSON)
+				.content(factura(1, "F-EDIT-TIPO-3", 600.0)))
+				.andReturn().getResponse().getContentAsString();
+		int facturaId = ((Number) JsonPath.read(f, "$.id")).intValue();
+
+		mockMvc.perform(put("/facturas/" + facturaId)
+				.header("Authorization", "Bearer " + token)
+				.contentType(MediaType.APPLICATION_JSON)
+				.content("{\"numero\":\"F-EDIT-TIPO-3\",\"monto\":600.0}"))
+				.andExpect(status().isBadRequest());
 	}
 
 	@Test
@@ -406,7 +464,7 @@ public class FacturaControllerTest {
 		mockMvc.perform(put("/facturas/" + facturaId)
 				.header("Authorization", "Bearer " + token)
 				.contentType(MediaType.APPLICATION_JSON)
-				.content("{\"numero\":\"F-EDIT-2\",\"monto\":1.0}"))
+				.content("{\"tipo\":\"CONSIGNACION\",\"numero\":\"F-EDIT-2\",\"monto\":1.0}"))
 				.andExpect(status().isBadRequest());
 	}
 
@@ -422,7 +480,7 @@ public class FacturaControllerTest {
 		mockMvc.perform(put("/facturas/" + facturaId)
 				.header("Authorization", "Bearer " + token)
 				.contentType(MediaType.APPLICATION_JSON)
-				.content("{\"numero\":\"F-EDIT-3\",\"monto\":0.0}"))
+				.content("{\"tipo\":\"CONSIGNACION\",\"numero\":\"F-EDIT-3\",\"monto\":0.0}"))
 				.andExpect(status().isBadRequest());
 	}
 
@@ -485,7 +543,7 @@ public class FacturaControllerTest {
 	// --- Facturas de compra en firme (tipo COMPRA) ---
 
 	@Test
-	void creaUnaFacturaDeCompraYLaListaPorDistribuidora() throws Exception {
+	void creaUnaFacturaDeCompraYLaListaPorCuentaYPorDistribuidora() throws Exception {
 		mockMvc.perform(post("/facturas")
 				.header("Authorization", "Bearer " + token)
 				.contentType(MediaType.APPLICATION_JSON)
@@ -494,20 +552,22 @@ public class FacturaControllerTest {
 				.andExpect(jsonPath("$.numero").value("FC-0001"))
 				.andExpect(jsonPath("$.pagada").value(false));
 
+		// Cuenta 1 es de la distribuidora 1: filtrar por cualquiera de los dos la trae, igual
+		// que una de consignacion -- el tipo no cambia que cuenta/distribuidora la busca.
+		mockMvc.perform(get("/facturas")
+				.header("Authorization", "Bearer " + token).param("cuentaProveedorId", "1"))
+				.andExpect(status().isOk())
+				.andExpect(jsonPath("$.length()").value(1))
+				.andExpect(jsonPath("$[0].numero").value("FC-0001"));
 		mockMvc.perform(get("/facturas")
 				.header("Authorization", "Bearer " + token).param("distribuidoraId", "1"))
 				.andExpect(status().isOk())
 				.andExpect(jsonPath("$.length()").value(1))
 				.andExpect(jsonPath("$[0].numero").value("FC-0001"));
-
-		// No es de la cuenta de proveedor 1: filtrar por cuenta no la trae.
-		mockMvc.perform(get("/facturas")
-				.header("Authorization", "Bearer " + token).param("cuentaProveedorId", "1"))
-				.andExpect(jsonPath("$.length()").value(0));
 	}
 
 	@Test
-	void facturaDeCompraSinDistribuidoraEsRechazada() throws Exception {
+	void facturaDeCompraSinCuentaProveedorEsRechazada() throws Exception {
 		mockMvc.perform(post("/facturas")
 				.header("Authorization", "Bearer " + token)
 				.contentType(MediaType.APPLICATION_JSON)
@@ -516,7 +576,7 @@ public class FacturaControllerTest {
 	}
 
 	@Test
-	void facturaDeCompraConDistribuidoraInexistenteEsRechazada() throws Exception {
+	void facturaDeCompraConCuentaProveedorInexistenteEsRechazada() throws Exception {
 		mockMvc.perform(post("/facturas")
 				.header("Authorization", "Bearer " + token)
 				.contentType(MediaType.APPLICATION_JSON)
@@ -661,7 +721,7 @@ public class FacturaControllerTest {
 		mockMvc.perform(post("/facturas")
 				.header("Authorization", "Bearer " + token)
 				.contentType(MediaType.APPLICATION_JSON)
-				.content("{\"tipo\":\"COMPRA\",\"distribuidoraId\":1,\"numero\":\"NC-0002\","
+				.content("{\"tipo\":\"COMPRA\",\"cuentaProveedorId\":1,\"numero\":\"NC-0002\","
 						+ "\"fecha\":\"2025-12-01\",\"monto\":300.0,\"notaCredito\":true}"))
 				.andExpect(status().isCreated())
 				.andExpect(jsonPath("$.notaCredito").value(true));
@@ -683,7 +743,7 @@ public class FacturaControllerTest {
 		String f = mockMvc.perform(post("/facturas")
 				.header("Authorization", "Bearer " + token)
 				.contentType(MediaType.APPLICATION_JSON)
-				.content("{\"tipo\":\"COMPRA\",\"distribuidoraId\":1,\"numero\":\"NC-0003\","
+				.content("{\"tipo\":\"COMPRA\",\"cuentaProveedorId\":1,\"numero\":\"NC-0003\","
 						+ "\"monto\":300.0,\"notaCredito\":true}"))
 				.andReturn().getResponse().getContentAsString();
 		int facturaId = ((Number) JsonPath.read(f, "$.id")).intValue();
@@ -713,6 +773,42 @@ public class FacturaControllerTest {
 				.header("Authorization", "Bearer " + token)
 				.contentType(MediaType.APPLICATION_JSON)
 				.content("{\"items\":[{\"ventaItemId\":" + itemId + "}]}"))
+				.andExpect(status().isBadRequest());
+	}
+
+	/** El reclamo original: aclarar si una nota de credito ya se uso en un pago real. */
+	@Test
+	void marcarUnaNotaDeCreditoComoAplicadaYDespuesComoNo() throws Exception {
+		String f = mockMvc.perform(post("/facturas")
+				.header("Authorization", "Bearer " + token)
+				.contentType(MediaType.APPLICATION_JSON)
+				.content("{\"tipo\":\"COMPRA\",\"cuentaProveedorId\":1,\"numero\":\"NC-APL-1\","
+						+ "\"monto\":300.0,\"notaCredito\":true}"))
+				.andReturn().getResponse().getContentAsString();
+		int facturaId = ((Number) JsonPath.read(f, "$.id")).intValue();
+
+		mockMvc.perform(post("/facturas/" + facturaId + "/aplicada")
+				.header("Authorization", "Bearer " + token).param("aplicada", "true"))
+				.andExpect(status().isOk())
+				.andExpect(jsonPath("$.aplicada").value(true));
+
+		mockMvc.perform(post("/facturas/" + facturaId + "/aplicada")
+				.header("Authorization", "Bearer " + token).param("aplicada", "false"))
+				.andExpect(status().isOk())
+				.andExpect(jsonPath("$.aplicada").value(false));
+	}
+
+	@Test
+	void unaFacturaComunNoSePuedeMarcarComoAplicada() throws Exception {
+		String f = mockMvc.perform(post("/facturas")
+				.header("Authorization", "Bearer " + token)
+				.contentType(MediaType.APPLICATION_JSON)
+				.content(factura(1, "F-APL-2", 100.0)))
+				.andReturn().getResponse().getContentAsString();
+		int facturaId = ((Number) JsonPath.read(f, "$.id")).intValue();
+
+		mockMvc.perform(post("/facturas/" + facturaId + "/aplicada")
+				.header("Authorization", "Bearer " + token).param("aplicada", "true"))
 				.andExpect(status().isBadRequest());
 	}
 
