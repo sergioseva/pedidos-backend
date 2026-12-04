@@ -2,8 +2,9 @@ package com.librosmario.pedidos.controller;
 
 
 import java.net.URI;
-import java.util.Collections;
-import java.util.Optional;
+import java.util.HashSet;
+import java.util.List;
+import java.util.Set;
 
 import jakarta.validation.Valid;
 
@@ -26,6 +27,7 @@ import com.librosmario.pedidos.entity.user.Role;
 import com.librosmario.pedidos.entity.user.RoleName;
 import com.librosmario.pedidos.entity.user.User;
 import com.librosmario.pedidos.exception.AppException;
+import com.librosmario.pedidos.exception.BadRequestException;
 import com.librosmario.pedidos.payload.ApiResponse;
 import com.librosmario.pedidos.payload.JwtAuthenticationResponse;
 import com.librosmario.pedidos.payload.LoginRequest;
@@ -92,13 +94,7 @@ public class AuthController {
 
         user.setPassword(passwordEncoder.encode(user.getPassword()));
 
-        //if no role is provided it sets the user role
-        RoleName requestRole=Optional.ofNullable(signUpRequest.getRole()).orElse(RoleName.ROLE_USER);
-        
-        Role userRole = roleRepository.findByName(requestRole)
-                .orElseThrow(() -> new AppException("User Role not set."));
-
-        user.setRoles(Collections.singleton(userRole));
+        user.setRoles(resolverRoles(signUpRequest.getRoles()));
 
         User result = userRepository.save(user);
 
@@ -107,5 +103,24 @@ public class AuthController {
                 .buildAndExpand(result.getUsername()).toUri();
 
         return ResponseEntity.created(location).body(new ApiResponse(true, "User registered successfully"));
+    }
+
+    /** Sin roles pedidos, ROLE_USER sola -- igual que el comportamiento de antes de admitir varios. */
+    private Set<Role> resolverRoles(List<String> nombresDeRol) {
+        if (nombresDeRol == null || nombresDeRol.isEmpty()) {
+            nombresDeRol = List.of(RoleName.ROLE_USER.name());
+        }
+        Set<Role> roles = new HashSet<>();
+        for (String nombre : nombresDeRol) {
+            RoleName roleName;
+            try {
+                roleName = RoleName.valueOf(nombre);
+            } catch (IllegalArgumentException e) {
+                throw new BadRequestException("Rol invalido: " + nombre);
+            }
+            roles.add(roleRepository.findByName(roleName)
+                    .orElseThrow(() -> new AppException("User Role not set.")));
+        }
+        return roles;
     }
 }

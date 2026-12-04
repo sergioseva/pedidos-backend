@@ -1,9 +1,9 @@
 package com.librosmario.pedidos.controller;
 
-import java.util.Collections;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Optional;
+import java.util.Set;
 import java.util.stream.Collectors;
 
 import org.springframework.beans.factory.annotation.Autowired;
@@ -17,6 +17,7 @@ import com.librosmario.pedidos.entity.user.Role;
 import com.librosmario.pedidos.entity.user.RoleName;
 import com.librosmario.pedidos.entity.user.User;
 import com.librosmario.pedidos.exception.AppException;
+import com.librosmario.pedidos.exception.BadRequestException;
 import com.librosmario.pedidos.payload.ApiResponse;
 import com.librosmario.pedidos.payload.UserAdminResponse;
 import com.librosmario.pedidos.repository.RoleRepository;
@@ -92,18 +93,32 @@ public class UserAdminController {
             user.setPassword(passwordEncoder.encode(request.getPassword()));
         }
 
-        // Update role if provided
-        if (request.getRole() != null) {
-            RoleName roleName = RoleName.valueOf(request.getRole());
-            Role role = roleRepository.findByName(roleName)
-                    .orElseThrow(() -> new AppException("User Role not set."));
-            HashSet<Role> roles = new HashSet<>();
-            roles.add(role);
-            user.setRoles(roles);
+        // Update roles if provided
+        if (request.getRoles() != null) {
+            user.setRoles(resolverRoles(request.getRoles()));
         }
 
         userRepository.save(user);
         return ResponseEntity.ok(toResponse(user));
+    }
+
+    /** Un usuario sin ningun rol no podria ni autenticarse con sentido, asi que se exige al menos uno. */
+    private Set<Role> resolverRoles(List<String> nombresDeRol) {
+        if (nombresDeRol.isEmpty()) {
+            throw new BadRequestException("El usuario necesita al menos un rol");
+        }
+        Set<Role> roles = new HashSet<>();
+        for (String nombre : nombresDeRol) {
+            RoleName roleName;
+            try {
+                roleName = RoleName.valueOf(nombre);
+            } catch (IllegalArgumentException e) {
+                throw new BadRequestException("Rol invalido: " + nombre);
+            }
+            roles.add(roleRepository.findByName(roleName)
+                    .orElseThrow(() -> new AppException("User Role not set.")));
+        }
+        return roles;
     }
 
     @DeleteMapping("/{id}")
@@ -116,10 +131,10 @@ public class UserAdminController {
     }
 
     private UserAdminResponse toResponse(User user) {
-        String roleName = user.getRoles().stream()
-                .findFirst()
+        List<String> roleNames = user.getRoles().stream()
                 .map(r -> r.getName().name())
-                .orElse("ROLE_USER");
-        return new UserAdminResponse(user.getId(), user.getName(), user.getUsername(), user.getEmail(), roleName);
+                .sorted()
+                .collect(Collectors.toList());
+        return new UserAdminResponse(user.getId(), user.getName(), user.getUsername(), user.getEmail(), roleNames);
     }
 }

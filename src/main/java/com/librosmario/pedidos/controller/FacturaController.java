@@ -24,6 +24,10 @@ import com.librosmario.pedidos.service.FacturaService;
 /**
  * Sin try/catch a proposito, como el resto de los controladores nuevos de contabilidad: las
  * excepciones de negocio tienen su propio @ResponseStatus y envolverlas en un 500 lo taparia.
+ *
+ * Sin @PreAuthorize a diferencia de Caja/Gastos/Socios/CierreCaja: cargar una factura y asignarle
+ * lo pendiente de facturar es parte del trabajo normal de cualquier usuario autenticado, no solo
+ * de un admin o un contable.
  */
 @RestController
 public class FacturaController {

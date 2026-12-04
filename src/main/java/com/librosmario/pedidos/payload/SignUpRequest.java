@@ -1,8 +1,8 @@
 package com.librosmario.pedidos.payload;
 
-import jakarta.validation.constraints.*;
+import java.util.List;
 
-import com.librosmario.pedidos.entity.user.RoleName;
+import jakarta.validation.constraints.*;
 
 /**
  * Created by rajeevkumarsingh on 02/08/17.
@@ -25,15 +25,16 @@ public class SignUpRequest {
     @NotBlank
     @Size(min = 6, max = 20)
     private String password;
-    
-    private RoleName role;
 
-    public RoleName getRole() {
-		return role;
+    /** Si viene vacia o nula, AuthController.registerUser() asume ROLE_USER sola. */
+    private List<String> roles;
+
+    public List<String> getRoles() {
+		return roles;
 	}
 
-	public void setRole(RoleName role) {
-		this.role = role;
+	public void setRoles(List<String> roles) {
+		this.roles = roles;
 	}
 
 	public String getName() {

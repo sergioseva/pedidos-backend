@@ -53,13 +53,52 @@ public class UserAdminControllerTest {
 				.andExpect(jsonPath("$[0].username").value("test"));
 	}
 
+	/** El usuario 'test' tiene los dos roles cargados en data.sql: el listado tiene que traer los dos, no solo uno. */
 	@Test
 	void getUserById() throws Exception {
 		mockMvc.perform(get("/api/admin/users/1")
 				.header("Authorization", "Bearer " + token))
 				.andExpect(status().isOk())
 				.andExpect(jsonPath("$.username").value("test"))
-				.andExpect(jsonPath("$.email").value("test@test.com"));
+				.andExpect(jsonPath("$.email").value("test@test.com"))
+				.andExpect(jsonPath("$.roles").isArray())
+				.andExpect(jsonPath("$.roles.length()").value(2))
+				.andExpect(jsonPath("$.roles", org.hamcrest.Matchers.containsInAnyOrder("ROLE_ADMIN", "ROLE_USER")));
+	}
+
+	/** El reclamo real: un usuario tiene que poder tener mas de un rol a la vez (ej. admin y contable). */
+	@Test
+	void updateUserConVariosRoles() throws Exception {
+		mockMvc.perform(put("/api/admin/users/2")
+				.header("Authorization", "Bearer " + token)
+				.contentType(MediaType.APPLICATION_JSON)
+				.content("{\"roles\":[\"ROLE_USER\",\"ROLE_CONTABLE\"]}"))
+				.andExpect(status().isOk())
+				.andExpect(jsonPath("$.roles.length()").value(2))
+				.andExpect(jsonPath("$.roles", org.hamcrest.Matchers.containsInAnyOrder("ROLE_USER", "ROLE_CONTABLE")));
+
+		mockMvc.perform(get("/api/admin/users/2")
+				.header("Authorization", "Bearer " + token))
+				.andExpect(jsonPath("$.roles.length()").value(2));
+	}
+
+	@Test
+	void updateUserConRolInvalidoEsRechazado() throws Exception {
+		mockMvc.perform(put("/api/admin/users/2")
+				.header("Authorization", "Bearer " + token)
+				.contentType(MediaType.APPLICATION_JSON)
+				.content("{\"roles\":[\"ROLE_LO_QUE_SEA\"]}"))
+				.andExpect(status().isBadRequest());
+	}
+
+	/** Un usuario sin ningun rol no podria ni iniciar sesion con sentido. */
+	@Test
+	void updateUserSinNingunRolEsRechazado() throws Exception {
+		mockMvc.perform(put("/api/admin/users/2")
+				.header("Authorization", "Bearer " + token)
+				.contentType(MediaType.APPLICATION_JSON)
+				.content("{\"roles\":[]}"))
+				.andExpect(status().isBadRequest());
 	}
 
 	@Test

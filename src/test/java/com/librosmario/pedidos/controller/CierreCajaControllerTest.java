@@ -50,12 +50,20 @@ public class CierreCajaControllerTest {
 	private JwtTokenProvider tokenProvider;
 
 	private String token;
+	private String vendedorToken;
+	private String contadorToken;
 
 	@BeforeEach
 	void setUp() {
+		token = tokenFor("test");
+		vendedorToken = tokenFor("vendedor");
+		contadorToken = tokenFor("contador");
+	}
+
+	private String tokenFor(String username) {
 		Authentication auth = authenticationManager.authenticate(
-				new UsernamePasswordAuthenticationToken("test", "12345678"));
-		token = tokenProvider.generateToken(auth);
+				new UsernamePasswordAuthenticationToken(username, "12345678"));
+		return tokenProvider.generateToken(auth);
 	}
 
 	// --- Resultado del mes: por fecha del remito, no por fecha de cobro ---
@@ -174,5 +182,22 @@ public class CierreCajaControllerTest {
 	void cierreCajaRequiereAutenticacion() throws Exception {
 		mockMvc.perform(get("/cierrecaja").param("mes", "2025-12"))
 				.andExpect(status().isUnauthorized());
+	}
+
+	// --- Rol contable ------------------------------------------------------------------------
+
+	/** is4xxClientError() y no un codigo fijo: MockMvc da 403 para un rechazo de method security. */
+	@Test
+	void unVendedorNoPuedeVerElCierreDeCaja() throws Exception {
+		mockMvc.perform(get("/cierrecaja").param("mes", "2025-12")
+				.header("Authorization", "Bearer " + vendedorToken))
+				.andExpect(status().is4xxClientError());
+	}
+
+	@Test
+	void unContadorSiPuedeVerElCierreDeCaja() throws Exception {
+		mockMvc.perform(get("/cierrecaja").param("mes", "2025-12")
+				.header("Authorization", "Bearer " + contadorToken))
+				.andExpect(status().isOk());
 	}
 }

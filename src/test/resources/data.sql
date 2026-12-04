@@ -2,11 +2,16 @@ insert into users(id,name,username, email, password) values (1,'test','test','te
 -- Same bcrypt hash as 'test' (password 12345678), but ROLE_USER only. 'test' holds both roles, so
 -- without this account an admin-only endpoint cannot be proven to reject a plain user.
 insert into users(id,name,username, email, password) values (2,'vendedor','vendedor','vendedor@test.com','$2a$10$jkSu5R0yZPteOd9yY5J/p.gFnr1XVGIGmisaE.6MhNE84Bcu7Woc.');
+-- Mismo hash, pero ROLE_CONTABLE sola: para probar que entra a Contabilidad sin ser admin, y que
+-- sigue sin poder tocar nada de Configuracion (por ejemplo, gestionar usuarios).
+insert into users(id,name,username, email, password) values (3,'contador','contador','contador@test.com','$2a$10$jkSu5R0yZPteOd9yY5J/p.gFnr1XVGIGmisaE.6MhNE84Bcu7Woc.');
 insert into roles (id,name) values(1,'ROLE_ADMIN');
 insert into roles (id,name) values(2,'ROLE_USER');
+insert into roles (id,name) values(3,'ROLE_CONTABLE');
 insert into user_roles(user_id,role_id) values (1,1);
 insert into user_roles(user_id,role_id) values (1,2);
 insert into user_roles(user_id,role_id) values (2,2);
+insert into user_roles(user_id,role_id) values (3,3);
 
 insert into ed_editorial(ed_editorial_k,ed_descripcion) values (1,'Distribuidora test');
 insert into ed_editorial(ed_editorial_k,ed_descripcion) values (2,'Distribuidora test 2');

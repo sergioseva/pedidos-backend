@@ -53,6 +53,19 @@ public class UserControllerTest {
 				.andExpect(status().isUnauthorized());
 	}
 
+	/** Un contador puede tener solo ROLE_CONTABLE, sin ROLE_USER: tiene que poder ver su propio perfil igual. */
+	@Test
+	void getCurrentUserConSoloRoleContable() throws Exception {
+		Authentication auth = authenticationManager.authenticate(
+				new UsernamePasswordAuthenticationToken("contador", "12345678"));
+		String contadorToken = tokenProvider.generateToken(auth);
+
+		mockMvc.perform(get("/api/user/me")
+				.header("Authorization", "Bearer " + contadorToken))
+				.andExpect(status().isOk())
+				.andExpect(jsonPath("$.username").value("contador"));
+	}
+
 	@Test
 	void checkUsernameAvailabilityExisting() throws Exception {
 		mockMvc.perform(get("/api/user/checkUsernameAvailability")

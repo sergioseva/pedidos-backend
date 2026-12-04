@@ -30,8 +30,12 @@ public class UserController {
 
     private static final Logger logger = LoggerFactory.getLogger(UserController.class);
 
+    /**
+     * hasAnyRole y no hasRole('USER'): un contador puede tener solo ROLE_CONTABLE, sin ROLE_USER,
+     * y tiene que poder consultar su propio perfil igual que cualquier otro usuario autenticado.
+     */
     @GetMapping("/user/me")
-    @PreAuthorize("hasRole('USER')")
+    @PreAuthorize("hasAnyRole('USER', 'ADMIN', 'CONTABLE')")
     public UserSummary getCurrentUser(@CurrentUser UserPrincipal currentUser) {
         List<String> roles = currentUser.getAuthorities().stream()
                 .map(a -> a.getAuthority())

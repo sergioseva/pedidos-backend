@@ -39,12 +39,22 @@ public class CajaControllerTest {
 	private JwtTokenProvider tokenProvider;
 
 	private String token;
+	/** Solo ROLE_USER (sin admin ni contable): tiene que quedar afuera de todo Contabilidad. */
+	private String vendedorToken;
+	/** Solo ROLE_CONTABLE (sin admin): tiene que poder entrar a Contabilidad igual que un admin. */
+	private String contadorToken;
 
 	@BeforeEach
 	void setUp() {
+		token = tokenFor("test");
+		vendedorToken = tokenFor("vendedor");
+		contadorToken = tokenFor("contador");
+	}
+
+	private String tokenFor(String username) {
 		Authentication auth = authenticationManager.authenticate(
-				new UsernamePasswordAuthenticationToken("test", "12345678"));
-		token = tokenProvider.generateToken(auth);
+				new UsernamePasswordAuthenticationToken(username, "12345678"));
+		return tokenProvider.generateToken(auth);
 	}
 
 	private String movimiento(String fecha, String medioPago, String tipo, double monto) {
@@ -371,5 +381,25 @@ public class CajaControllerTest {
 	void requiresAuthentication() throws Exception {
 		mockMvc.perform(get("/caja")).andExpect(status().isUnauthorized());
 		mockMvc.perform(get("/caja/resumen")).andExpect(status().isUnauthorized());
+	}
+
+	// --- Rol contable ------------------------------------------------------------------------
+
+	/**
+	 * El reclamo real: sin el rol contable (ni admin), ni siquiera por API se puede ver Caja.
+	 * is4xxClientError() y no un codigo fijo: MockMvc reporta 403 para un rechazo de method
+	 * security, pero el servidor real responde 401 (mismo motivo que VentaControllerTest).
+	 */
+	@Test
+	void unVendedorNoPuedeVerCaja() throws Exception {
+		mockMvc.perform(get("/caja").header("Authorization", "Bearer " + vendedorToken))
+				.andExpect(status().is4xxClientError());
+	}
+
+	/** Un contador (sin ser admin) tiene que poder ver Caja igual que un admin. */
+	@Test
+	void unContadorSiPuedeVerCaja() throws Exception {
+		mockMvc.perform(get("/caja").header("Authorization", "Bearer " + contadorToken))
+				.andExpect(status().isOk());
 	}
 }

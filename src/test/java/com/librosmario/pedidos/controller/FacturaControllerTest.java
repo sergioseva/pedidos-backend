@@ -43,12 +43,20 @@ public class FacturaControllerTest {
 	private JwtTokenProvider tokenProvider;
 
 	private String token;
+	private String vendedorToken;
+	private String contadorToken;
 
 	@BeforeEach
 	void setUp() {
+		token = tokenFor("test");
+		vendedorToken = tokenFor("vendedor");
+		contadorToken = tokenFor("contador");
+	}
+
+	private String tokenFor(String username) {
 		Authentication auth = authenticationManager.authenticate(
-				new UsernamePasswordAuthenticationToken("test", "12345678"));
-		token = tokenProvider.generateToken(auth);
+				new UsernamePasswordAuthenticationToken(username, "12345678"));
+		return tokenProvider.generateToken(auth);
 	}
 
 	/** Factura de CONSIGNACION (la unica que vale para el resto de estos tests, salvo los de COMPRA). */
@@ -841,5 +849,25 @@ public class FacturaControllerTest {
 	void requiresAuthentication() throws Exception {
 		mockMvc.perform(get("/facturas")).andExpect(status().isUnauthorized());
 		mockMvc.perform(get("/facturas/pendientes")).andExpect(status().isUnauthorized());
+	}
+
+	// --- Rol contable ------------------------------------------------------------------------
+
+	/**
+	 * A diferencia de Caja/Gastos/Socios/CierreCaja, Facturas no esta restringido a admin o
+	 * contable: cargar una factura y asignarle lo pendiente es parte del trabajo normal de
+	 * cualquier usuario autenticado (reclamo real: un vendedor sin ningun rol especial tiene que
+	 * poder seguir usando esta pantalla).
+	 */
+	@Test
+	void unVendedorSiPuedeVerFacturas() throws Exception {
+		mockMvc.perform(get("/facturas").header("Authorization", "Bearer " + vendedorToken))
+				.andExpect(status().isOk());
+	}
+
+	@Test
+	void unContadorSiPuedeVerFacturas() throws Exception {
+		mockMvc.perform(get("/facturas").header("Authorization", "Bearer " + contadorToken))
+				.andExpect(status().isOk());
 	}
 }

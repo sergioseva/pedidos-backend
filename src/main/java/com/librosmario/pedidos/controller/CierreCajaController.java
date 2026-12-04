@@ -3,6 +3,7 @@ package com.librosmario.pedidos.controller;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.data.repository.query.Param;
 import org.springframework.http.ResponseEntity;
+import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestBody;
@@ -15,6 +16,7 @@ import com.librosmario.pedidos.service.CierreCajaService;
 import com.librosmario.pedidos.service.ResultadoMensualService;
 
 @RestController
+@PreAuthorize("hasAnyRole('ADMIN', 'CONTABLE')")
 public class CierreCajaController {
 
 	@Autowired

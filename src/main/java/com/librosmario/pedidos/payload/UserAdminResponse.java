@@ -1,5 +1,7 @@
 package com.librosmario.pedidos.payload;
 
+import java.util.List;
+
 import com.fasterxml.jackson.annotation.JsonProperty;
 
 public class UserAdminResponse {
@@ -7,7 +9,7 @@ public class UserAdminResponse {
     private String name;
     private String username;
     private String email;
-    private String role;
+    private List<String> roles;
 
     @JsonProperty(access = JsonProperty.Access.WRITE_ONLY)
     private String password;
@@ -15,12 +17,12 @@ public class UserAdminResponse {
     public UserAdminResponse() {
     }
 
-    public UserAdminResponse(Long id, String name, String username, String email, String role) {
+    public UserAdminResponse(Long id, String name, String username, String email, List<String> roles) {
         this.id = id;
         this.name = name;
         this.username = username;
         this.email = email;
-        this.role = role;
+        this.roles = roles;
     }
 
     public Long getId() {
@@ -55,12 +57,12 @@ public class UserAdminResponse {
         this.email = email;
     }
 
-    public String getRole() {
-        return role;
+    public List<String> getRoles() {
+        return roles;
     }
 
-    public void setRole(String role) {
-        this.role = role;
+    public void setRoles(List<String> roles) {
+        this.roles = roles;
     }
 
     public String getPassword() {

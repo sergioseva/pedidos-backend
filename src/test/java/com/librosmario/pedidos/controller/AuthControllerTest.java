@@ -1,5 +1,6 @@
 package com.librosmario.pedidos.controller;
 
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
@@ -77,6 +78,52 @@ public class AuthControllerTest {
 				.content("{\"name\":\"Duplicate\",\"username\":\"test\",\"email\":\"other@test.com\",\"password\":\"12345678\"}"))
 				.andExpect(status().isBadRequest())
 				.andExpect(jsonPath("$.success").value(false));
+	}
+
+	/** Sin roles en el pedido, ROLE_USER sola -- el comportamiento de siempre. */
+	@Test
+	void signupSinRolesQuedaConRoleUserSola() throws Exception {
+		String response = mockMvc.perform(post("/api/auth/signup")
+				.header("Authorization", "Bearer " + token)
+				.contentType(MediaType.APPLICATION_JSON)
+				.content("{\"name\":\"Sin Rol\",\"username\":\"sinrol\",\"email\":\"sinrol@test.com\",\"password\":\"12345678\"}"))
+				.andExpect(status().isCreated())
+				.andReturn().getResponse().getContentAsString();
+
+		mockMvc.perform(get("/api/admin/users")
+				.header("Authorization", "Bearer " + token))
+				.andExpect(jsonPath("$[?(@.username == 'sinrol')].roles[0]").value("ROLE_USER"));
+	}
+
+	/** El reclamo real: se puede crear un usuario con mas de un rol de entrada (ej. admin y contable). */
+	@Test
+	void signupConVariosRoles() throws Exception {
+		mockMvc.perform(post("/api/auth/signup")
+				.header("Authorization", "Bearer " + token)
+				.contentType(MediaType.APPLICATION_JSON)
+				.content("{\"name\":\"Contador Nuevo\",\"username\":\"contadornuevo\",\"email\":\"contadornuevo@test.com\","
+						+ "\"password\":\"12345678\",\"roles\":[\"ROLE_ADMIN\",\"ROLE_CONTABLE\"]}"))
+				.andExpect(status().isCreated());
+
+		String response = mockMvc.perform(get("/api/admin/users")
+				.header("Authorization", "Bearer " + token))
+				.andReturn().getResponse().getContentAsString();
+		String id = response.replaceAll(".*\"id\":(\\d+),\"name\":\"Contador Nuevo\".*", "$1");
+
+		mockMvc.perform(get("/api/admin/users/" + id)
+				.header("Authorization", "Bearer " + token))
+				.andExpect(jsonPath("$.roles.length()").value(2))
+				.andExpect(jsonPath("$.roles", org.hamcrest.Matchers.containsInAnyOrder("ROLE_ADMIN", "ROLE_CONTABLE")));
+	}
+
+	@Test
+	void signupConRolInvalidoEsRechazado() throws Exception {
+		mockMvc.perform(post("/api/auth/signup")
+				.header("Authorization", "Bearer " + token)
+				.contentType(MediaType.APPLICATION_JSON)
+				.content("{\"name\":\"Rol Invalido\",\"username\":\"rolinvalido\",\"email\":\"rolinvalido@test.com\","
+						+ "\"password\":\"12345678\",\"roles\":[\"ROLE_LO_QUE_SEA\"]}"))
+				.andExpect(status().isBadRequest());
 	}
 
 	@Test

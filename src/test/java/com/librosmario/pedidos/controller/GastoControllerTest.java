@@ -40,12 +40,20 @@ public class GastoControllerTest {
 	private JwtTokenProvider tokenProvider;
 
 	private String token;
+	private String vendedorToken;
+	private String contadorToken;
 
 	@BeforeEach
 	void setUp() {
+		token = tokenFor("test");
+		vendedorToken = tokenFor("vendedor");
+		contadorToken = tokenFor("contador");
+	}
+
+	private String tokenFor(String username) {
 		Authentication auth = authenticationManager.authenticate(
-				new UsernamePasswordAuthenticationToken("test", "12345678"));
-		token = tokenProvider.generateToken(auth);
+				new UsernamePasswordAuthenticationToken(username, "12345678"));
+		return tokenProvider.generateToken(auth);
 	}
 
 	private String gasto(String fecha, String categoria, double monto) {
@@ -186,5 +194,20 @@ public class GastoControllerTest {
 	@Test
 	void requiresAuthentication() throws Exception {
 		mockMvc.perform(get("/gastos")).andExpect(status().isUnauthorized());
+	}
+
+	// --- Rol contable ------------------------------------------------------------------------
+
+	/** is4xxClientError() y no un codigo fijo: MockMvc da 403 para un rechazo de method security. */
+	@Test
+	void unVendedorNoPuedeVerGastos() throws Exception {
+		mockMvc.perform(get("/gastos").header("Authorization", "Bearer " + vendedorToken))
+				.andExpect(status().is4xxClientError());
+	}
+
+	@Test
+	void unContadorSiPuedeVerGastos() throws Exception {
+		mockMvc.perform(get("/gastos").header("Authorization", "Bearer " + contadorToken))
+				.andExpect(status().isOk());
 	}
 }
