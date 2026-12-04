@@ -4,6 +4,7 @@ import java.util.List;
 
 import org.springframework.data.jpa.repository.JpaRepository;
 import org.springframework.data.jpa.repository.Query;
+import org.springframework.data.repository.query.Param;
 import org.springframework.data.rest.core.annotation.RepositoryRestResource;
 
 import com.librosmario.pedidos.entity.CuentaProveedor;
@@ -14,6 +15,16 @@ public interface CuentaProveedorRepository extends JpaRepository<CuentaProveedor
 
 	@Query("SELECT c FROM CuentaProveedor c JOIN c.distribuidora d ORDER BY d.descripcion ASC, c.titular ASC")
 	List<CuentaProveedor> findAllOrdenadas();
+
+	/**
+	 * Para que una distribuidora no termine con dos cuentas iguales (mismo titular, o las dos sin
+	 * titular -- "cuenta compartida"). titular puede ser null, y "= :titular" en SQL nunca da true
+	 * contra NULL, de ahi el OR explicito.
+	 */
+	@Query("SELECT c FROM CuentaProveedor c WHERE c.distribuidora.id = :distribuidoraId"
+			+ " AND ((:titular IS NULL AND c.titular IS NULL) OR c.titular = :titular)")
+	List<CuentaProveedor> buscarPorDistribuidoraYTitular(@Param("distribuidoraId") Integer distribuidoraId,
+			@Param("titular") String titular);
 
 	/**
 	 * Todas las cuentas de proveedor con lo que tienen hoy pendiente de facturar, en una sola

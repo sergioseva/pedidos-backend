@@ -123,10 +123,11 @@ public class CuentaProveedorControllerTest {
 
 	@Test
 	void deleteCuentaProveedor() throws Exception {
+		// La 1 ya tiene una cuenta sin titular (ver javadoc de la clase): con titular es otra cuenta.
 		String response = mockMvc.perform(post("/cuentasproveedor")
 				.header("Authorization", "Bearer " + token)
 				.contentType(MediaType.APPLICATION_JSON)
-				.content("{\"distribuidora\":{\"id\":1}}"))
+				.content("{\"distribuidora\":{\"id\":1},\"titular\":\"NATALIA\"}"))
 				.andReturn().getResponse().getContentAsString();
 
 		String id = response.replaceAll(".*\"id\":(\\d+).*", "$1");
@@ -134,6 +135,48 @@ public class CuentaProveedorControllerTest {
 		mockMvc.perform(delete("/cuentasproveedor/" + id)
 				.header("Authorization", "Bearer " + token))
 				.andExpect(status().isNoContent());
+	}
+
+	/** El reclamo real: una distribuidora termino con dos cuentas iguales en produccion. */
+	@Test
+	void createCuentaProveedorDuplicadaEsRechazada() throws Exception {
+		// La cuenta 1 ya es distribuidora 1 sin titular (cuenta compartida).
+		mockMvc.perform(post("/cuentasproveedor")
+				.header("Authorization", "Bearer " + token)
+				.contentType(MediaType.APPLICATION_JSON)
+				.content("{\"distribuidora\":{\"id\":1},\"margen\":99.0}"))
+				.andExpect(status().isBadRequest());
+	}
+
+	@Test
+	void createCuentaProveedorDuplicadaPorTitularEsRechazada() throws Exception {
+		// La cuenta 2 ya es distribuidora 2 a nombre de SERGIO.
+		mockMvc.perform(post("/cuentasproveedor")
+				.header("Authorization", "Bearer " + token)
+				.contentType(MediaType.APPLICATION_JSON)
+				.content("{\"distribuidora\":{\"id\":2},\"titular\":\"SERGIO\",\"margen\":10.0}"))
+				.andExpect(status().isBadRequest());
+	}
+
+	@Test
+	void createCuentaProveedorDeOtroTitularEnLaMismaDistribuidoraNoEsRechazada() throws Exception {
+		// Misma distribuidora que la cuenta 2, pero NATALIA en vez de SERGIO: cuenta distinta.
+		mockMvc.perform(post("/cuentasproveedor")
+				.header("Authorization", "Bearer " + token)
+				.contentType(MediaType.APPLICATION_JSON)
+				.content("{\"distribuidora\":{\"id\":2},\"titular\":\"NATALIA\",\"margen\":20.0}"))
+				.andExpect(status().isCreated());
+	}
+
+	@Test
+	void updateCuentaProveedorAIgualarOtraExistenteEsRechazada() throws Exception {
+		// Mover la cuenta 1 (distribuidora 1, sin titular) a la combinacion de la cuenta 2
+		// (distribuidora 2, SERGIO) la dejaria duplicada con esa.
+		mockMvc.perform(put("/cuentasproveedor/1")
+				.header("Authorization", "Bearer " + token)
+				.contentType(MediaType.APPLICATION_JSON)
+				.content("{\"distribuidora\":{\"id\":2},\"titular\":\"SERGIO\",\"margen\":40.0}"))
+				.andExpect(status().isBadRequest());
 	}
 
 	/**

@@ -14,14 +14,21 @@ import com.librosmario.pedidos.entity.Factura;
 public interface FacturaRepository extends JpaRepository<Factura, Integer> {
 
 	/**
+	 * LEFT JOIN a proposito, no navegacion directa (f.cuentaProveedor.distribuidora.id): esta
+	 * ultima genera un INNER JOIN implicito que excluiria de CUALQUIER busqueda -- incluida la
+	 * de "traer todo", sin filtros -- a toda factura con cuentaProveedor nulo, sin importar el
+	 * "OR ... IS NULL" de al lado. Eso paso de verdad: una factura de COMPRA cargada con el
+	 * modelo viejo (antes de esta unificacion, por distribuidoraId en vez de cuentaProveedorId)
+	 * quedo con cuentaProveedor nulo, y desaparecio de los listados en produccion.
+	 *
 	 * distribuidoraId filtra por la distribuidora de la cuenta de proveedor (no hay un FK propio
 	 * a Distribuidora): una misma distribuidora puede tener mas de una cuenta segun el titular
 	 * (Librum-Sergio, Librum-Natalia), y este filtro trae las facturas de cualquiera de ellas.
 	 */
-	@Query("SELECT f FROM Factura f"
+	@Query("SELECT f FROM Factura f LEFT JOIN f.cuentaProveedor cp LEFT JOIN cp.distribuidora d"
 			+ " WHERE (:tipo IS NULL OR f.tipo = :tipo)"
-			+ "   AND (:cuentaProveedorId IS NULL OR f.cuentaProveedor.id = :cuentaProveedorId)"
-			+ "   AND (:distribuidoraId IS NULL OR f.cuentaProveedor.distribuidora.id = :distribuidoraId)"
+			+ "   AND (:cuentaProveedorId IS NULL OR cp.id = :cuentaProveedorId)"
+			+ "   AND (:distribuidoraId IS NULL OR d.id = :distribuidoraId)"
 			+ " ORDER BY f.pagada ASC, f.vencimiento ASC")
 	List<Factura> buscar(@Param("tipo") String tipo, @Param("cuentaProveedorId") Integer cuentaProveedorId,
 			@Param("distribuidoraId") Integer distribuidoraId);

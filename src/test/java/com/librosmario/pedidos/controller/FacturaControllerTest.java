@@ -812,6 +812,31 @@ public class FacturaControllerTest {
 				.andExpect(status().isBadRequest());
 	}
 
+	// --- Facturas "huerfanas" (cuentaProveedor nulo, del modelo viejo) ---
+
+	/**
+	 * El bug real que motivo este test: una factura de COMPRA cargada antes de la unificacion de
+	 * destinatario (con el modelo viejo, por distribuidoraId) quedo con cuentaProveedor nulo, y
+	 * {@code buscar()} la excluia de CUALQUIER busqueda -- incluso sin filtros -- porque navegar
+	 * "f.cuentaProveedor.distribuidora.id" genera un INNER JOIN implicito sin importar el
+	 * "OR ... IS NULL" de al lado. En produccion esto hizo "desaparecer" una nota de credito real
+	 * (ver data.sql, factura id=2, "NC-HUERFANA").
+	 */
+	@Test
+	void unaFacturaHuerfanaSinCuentaProveedorApareceSinFiltros() throws Exception {
+		mockMvc.perform(get("/facturas").header("Authorization", "Bearer " + token))
+				.andExpect(status().isOk())
+				.andExpect(jsonPath("$[?(@.numero == 'NC-HUERFANA')]").isNotEmpty());
+	}
+
+	@Test
+	void unaFacturaHuerfanaSinCuentaProveedorSeConsultaPorId() throws Exception {
+		mockMvc.perform(get("/facturas/2").header("Authorization", "Bearer " + token))
+				.andExpect(status().isOk())
+				.andExpect(jsonPath("$.numero").value("NC-HUERFANA"))
+				.andExpect(jsonPath("$.cuentaProveedor").doesNotExist());
+	}
+
 	@Test
 	void requiresAuthentication() throws Exception {
 		mockMvc.perform(get("/facturas")).andExpect(status().isUnauthorized());

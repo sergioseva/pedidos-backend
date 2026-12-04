@@ -275,8 +275,15 @@ public class FacturaService {
 		logger.info("Factura '{}' asignada a {} items", facturaId, items.size());
 	}
 
-	/** Mismo formato que FacturasProveedorComponent.destinatario en el frontend. */
+	/**
+	 * Mismo formato que FacturasProveedorComponent.destinatario en el frontend. Null-safe porque
+	 * una factura de COMPRA cargada antes de esta unificacion (con el modelo viejo, por
+	 * distribuidoraId) puede no tener cuentaProveedor: esa referencia ya no existe.
+	 */
 	private String descripcionCuenta(CuentaProveedor cuenta) {
+		if (cuenta == null) {
+			return "";
+		}
 		String base = cuenta.getDistribuidora().getDescripcion();
 		return cuenta.getTitular() != null ? base + " (" + cuenta.getTitular() + ")" : base;
 	}

@@ -118,6 +118,11 @@ insert into rc_recibo(rc_recibo_k, rc_remito_re, rc_fecha, rc_monto, rc_medio_pa
 -- pagada el 15: eso es lo que sale de caja, no la venta en si.
 insert into ve_venta(ve_venta_k, ve_fecha, ve_total, ve_observaciones) values (1, '2025-12-14 10:00:00', 4000.0, 'Venta de diciembre (cuenta de proveedor)');
 insert into fa_factura(fa_factura_k, fa_tipo, fa_cuenta_proveedor_cp, fa_numero, fa_fecha, fa_vencimiento, fa_monto, fa_pagada, fa_fecha_pago, fa_nota_credito, fa_aplicada) values (1, 'CONSIGNACION', 3, 'F-0001', '2025-12-14', '2026-01-14', 2400.0, true, '2025-12-15', false, false);
+-- Factura de COMPRA con cuentaProveedor nulo: asi quedaron en produccion las cargadas con el
+-- modelo viejo (por distribuidoraId) antes de la unificacion -- V23 solo borro la columna
+-- fa_distribuidora_ed, no inferio a que cuenta correspondia cada una. Esta fila existe para que
+-- un test confirme que buscar() sigue trayendola (ver FacturaRepository.buscar).
+insert into fa_factura(fa_factura_k, fa_tipo, fa_cuenta_proveedor_cp, fa_numero, fa_fecha, fa_monto, fa_pagada, fa_nota_credito, fa_aplicada) values (2, 'COMPRA', null, 'NC-HUERFANA', '2025-11-01', 31849.35, false, true, false);
 insert into vi_venta_item(vi_venta_item_k, vi_venta_ve, vi_cantidad, vi_nombre_libro, vi_isbn, vi_precio, vi_cuenta_proveedor_cp, vi_margen, vi_factura_fa) values (1, 1, 2, 'Ficciones', '978-4444444444', 2000.0, 3, 40.0, 1);
 
 -- Venta pendiente de facturar de la cuenta 2 (Sergio, margen 45%): 2 x 1000 = 2000 de tapa, sin

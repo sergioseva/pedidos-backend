@@ -197,9 +197,12 @@ public class CajaService {
 					movimiento.getMedioPago(), movimiento.getDetalle(), nz(movimiento.getMonto())));
 		}
 		for (Factura factura : facturaRepository.buscarPagadasEnRango(periodo.desdeManual, periodo.hastaManual)) {
+			// cuentaProveedor puede ser null en una factura de COMPRA cargada antes de esta
+			// unificacion (con el modelo viejo, por distribuidoraId): esa referencia ya no existe.
+			String destinatario = factura.getCuentaProveedor() != null
+					? factura.getCuentaProveedor().getDistribuidora().getDescripcion() : "";
 			resultado.add(new DetalleCajaDTO(DetalleCajaDTO.ORIGEN_FACTURA, factura.getFechaPago(),
-					factura.getMedioPago(),
-					"Pago factura " + factura.getNumero() + " - " + factura.getCuentaProveedor().getDistribuidora().getDescripcion(),
+					factura.getMedioPago(), "Pago factura " + factura.getNumero() + " - " + destinatario,
 					-nz(factura.getMonto())));
 		}
 		resultado.sort((a, b) -> b.getFecha().compareTo(a.getFecha()));
