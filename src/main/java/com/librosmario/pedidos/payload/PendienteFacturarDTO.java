@@ -2,10 +2,19 @@ package com.librosmario.pedidos.payload;
 
 import java.time.LocalDateTime;
 
-/** Una linea vendida de una cuenta de proveedor que todavia no se asigno a ninguna factura. */
+/**
+ * Una linea vendida de una cuenta de proveedor que todavia no se asigno a ninguna factura: de
+ * mostrador (origen VENTA, itemId = VentaItem.id) o vendida en consignacion por un comercio
+ * (origen CONSIGNACION, itemId = RemitoItem.id, comercio con el nombre de quien la vendio).
+ */
 public class PendienteFacturarDTO {
 
-	private final Integer ventaItemId;
+	public static final String ORIGEN_VENTA = "VENTA";
+	public static final String ORIGEN_CONSIGNACION = "CONSIGNACION";
+
+	private final String origen;
+	private final Integer itemId;
+	private final String comercio;
 	private final LocalDateTime fechaVenta;
 	private final String libro;
 	private final String isbn;
@@ -14,9 +23,11 @@ public class PendienteFacturarDTO {
 	private final Double margenPct;
 	private final double montoAFacturar;
 
-	public PendienteFacturarDTO(Integer ventaItemId, LocalDateTime fechaVenta, String libro, String isbn,
-			Integer cantidad, Double precio, Double margenPct, double montoAFacturar) {
-		this.ventaItemId = ventaItemId;
+	public PendienteFacturarDTO(String origen, Integer itemId, String comercio, LocalDateTime fechaVenta,
+			String libro, String isbn, Integer cantidad, Double precio, Double margenPct, double montoAFacturar) {
+		this.origen = origen;
+		this.itemId = itemId;
+		this.comercio = comercio;
 		this.fechaVenta = fechaVenta;
 		this.libro = libro;
 		this.isbn = isbn;
@@ -26,8 +37,16 @@ public class PendienteFacturarDTO {
 		this.montoAFacturar = montoAFacturar;
 	}
 
-	public Integer getVentaItemId() {
-		return ventaItemId;
+	public String getOrigen() {
+		return origen;
+	}
+
+	public Integer getItemId() {
+		return itemId;
+	}
+
+	public String getComercio() {
+		return comercio;
 	}
 
 	public LocalDateTime getFechaVenta() {

@@ -3,9 +3,10 @@ package com.librosmario.pedidos.payload;
 import java.util.List;
 
 /**
- * Pedido de "asignar factura": marca items de venta ya vendidos como cubiertos por una factura
- * que llego. Permite corregir el margen de cada item en el mismo paso, porque es justamente
- * cuando llega la factura real que se sabe el porcentaje exacto.
+ * Pedido de "asignar factura": marca items ya vendidos (de mostrador o vendidos en consignacion
+ * por un comercio) como cubiertos por una factura que llego. Permite corregir el margen de cada
+ * item en el mismo paso, porque es justamente cuando llega la factura real que se sabe el
+ * porcentaje exacto.
  */
 public class AsignarFacturaDTO {
 
@@ -20,15 +21,25 @@ public class AsignarFacturaDTO {
 	}
 
 	public static class ItemAsignado {
-		private Integer ventaItemId;
+		/** PendienteFacturarDTO.ORIGEN_VENTA o ORIGEN_CONSIGNACION: de que tabla es itemId. */
+		private String origen;
+		private Integer itemId;
 		private Double margenPct;
 
-		public Integer getVentaItemId() {
-			return ventaItemId;
+		public String getOrigen() {
+			return origen;
 		}
 
-		public void setVentaItemId(Integer ventaItemId) {
-			this.ventaItemId = ventaItemId;
+		public void setOrigen(String origen) {
+			this.origen = origen;
+		}
+
+		public Integer getItemId() {
+			return itemId;
+		}
+
+		public void setItemId(Integer itemId) {
+			this.itemId = itemId;
 		}
 
 		public Double getMargenPct() {

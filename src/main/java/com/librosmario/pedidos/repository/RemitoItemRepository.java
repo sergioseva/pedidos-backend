@@ -58,8 +58,37 @@ public interface RemitoItemRepository extends JpaRepository<RemitoItem, Integer>
 	/**
 	 * Items de consignacion de un comercio, para poder actualizarles el precio. Solo los de
 	 * entrega: los de retiro y venta son movimientos ya cerrados y no se retocan.
+	 *
+	 * Ordenado por fecha de entrega: LiquidacionConsignacionService tambien usa esta lista para
+	 * saber de que cuenta de proveedor viene cada titulo al liquidar una venta, y si un mismo
+	 * titulo se entrego mas de una vez con cuentas distintas, se queda con la de la entrega mas
+	 * reciente (la ultima que pisa el mapa, ver cuentaProveedorPorTitulo).
 	 */
 	@Query("SELECT i FROM RemitoItem i JOIN i.ri_remito_re r"
-			+ " WHERE r.re_tipo = 'CONSIGNACION' AND r.re_comercio_cm.id = :comercioId")
+			+ " WHERE r.re_tipo = 'CONSIGNACION' AND r.re_comercio_cm.id = :comercioId"
+			+ " ORDER BY r.re_fecha ASC")
 	List<RemitoItem> itemsDeConsignacion(@Param("comercioId") Integer comercioId);
+
+	/**
+	 * Lo que un comercio vendio en consignacion de una cuenta de proveedor, todavia sin facturar.
+	 * Solo los remitos de VENTA_CONSIGNACION: una entrega (CONSIGNACION) todavia no es una venta,
+	 * y un retiro no vendio nada.
+	 */
+	@Query("SELECT i FROM RemitoItem i JOIN i.ri_remito_re r"
+			+ " WHERE r.re_tipo = 'VENTA_CONSIGNACION' AND i.cuentaProveedor IS NOT NULL AND i.factura IS NULL"
+			+ "   AND (:cuentaProveedorId IS NULL OR i.cuentaProveedor.id = :cuentaProveedorId)"
+			+ " ORDER BY r.re_fecha ASC")
+	List<RemitoItem> pendientesDeFacturar(@Param("cuentaProveedorId") Integer cuentaProveedorId);
+
+	/**
+	 * Para validar al asignar: todos los items tienen que existir, estar sin factura y ser de esa
+	 * cuenta. Via @Query y no "findByIdIn"/derivado por nombre: la clave primaria de RemitoItem se
+	 * llama ri_remito_item_k (no id), y el parser de nombres de Spring Data no la reconoce bien
+	 * por el guion bajo del medio.
+	 */
+	@Query("SELECT i FROM RemitoItem i WHERE i.ri_remito_item_k IN :ids")
+	List<RemitoItem> buscarPorId(@Param("ids") List<Integer> ids);
+
+	/** Para no poder borrar una factura que ya tiene ventas en consignacion asignadas. */
+	boolean existsByFacturaId(Integer facturaId);
 }

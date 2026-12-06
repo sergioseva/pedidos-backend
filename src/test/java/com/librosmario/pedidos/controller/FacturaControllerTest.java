@@ -118,6 +118,109 @@ public class FacturaControllerTest {
 				.andExpect(jsonPath("$[0].montoAFacturar").value(1200.0)); // 2000 * 0.60
 	}
 
+	/** 3 de 'El Principito' entregados al comercio 1 (ver data.sql) son de la cuenta 1. */
+	private int liquidarVentaDeComercio(int vendidos) throws Exception {
+		String respuesta = mockMvc.perform(post("/remitos/consignacion/liquidar")
+				.header("Authorization", "Bearer " + token)
+				.contentType(MediaType.APPLICATION_JSON)
+				.content("{\"comercioId\":1,\"registrarPago\":false,\"lineas\":[{"
+						+ "\"isbn\":\"978-1234567890\",\"nombreLibro\":\"El Principito\",\"precio\":1000.0,"
+						+ "\"cantidadVendida\":" + vendidos + ",\"cantidadDevuelta\":0}]}"))
+				.andExpect(status().isCreated())
+				.andReturn().getResponse().getContentAsString();
+		int remitoVentaId = ((Number) JsonPath.read(respuesta, "$.remitoVentaId")).intValue();
+		String remito = mockMvc.perform(get("/remitos/" + remitoVentaId)
+				.header("Authorization", "Bearer " + token))
+				.andReturn().getResponse().getContentAsString();
+		return ((Number) JsonPath.read(remito, "$.items[0].ri_remito_item_k")).intValue();
+	}
+
+	/**
+	 * El reclamo real: lo que vendio un comercio en consignacion tiene que poder facturarse al
+	 * distribuidor igual que una venta de mostrador, con un identificador de que se vendio en
+	 * consignacion y por cual comercio.
+	 */
+	@Test
+	void unaVentaDeComercioHeredaLaCuentaDeLaEntregaYApareceComoConsignacion() throws Exception {
+		liquidarVentaDeComercio(2);
+
+		mockMvc.perform(get("/facturas/pendientes")
+				.header("Authorization", "Bearer " + token).param("cuentaProveedorId", "1"))
+				.andExpect(status().isOk())
+				.andExpect(jsonPath("$.length()").value(1))
+				.andExpect(jsonPath("$[0].origen").value("CONSIGNACION"))
+				.andExpect(jsonPath("$[0].comercio").value("Hotel Costa Azul"))
+				.andExpect(jsonPath("$[0].libro").value("El Principito"))
+				.andExpect(jsonPath("$[0].cantidad").value(2))
+				.andExpect(jsonPath("$[0].margenPct").value(40.0))
+				.andExpect(jsonPath("$[0].montoAFacturar").value(1200.0)); // 2000 * 0.60
+	}
+
+	@Test
+	void pendientesSinFiltroMezclaMostradorYConsignacion() throws Exception {
+		liquidarVentaDeComercio(1);
+
+		mockMvc.perform(get("/facturas/pendientes").header("Authorization", "Bearer " + token))
+				.andExpect(status().isOk())
+				.andExpect(jsonPath("$[?(@.origen == 'CONSIGNACION')].libro").value("El Principito"))
+				.andExpect(jsonPath("$[?(@.origen == 'VENTA')].libro").value("Martin Fierro (ed. Catapulta)"));
+	}
+
+	@Test
+	void seAsignaUnaVentaDeComercioAUnaFactura() throws Exception {
+		int remitoItemId = liquidarVentaDeComercio(3);
+
+		String f = mockMvc.perform(post("/facturas")
+				.header("Authorization", "Bearer " + token)
+				.contentType(MediaType.APPLICATION_JSON)
+				.content(factura(1, "F-CONSIG-1", 1800.0)))
+				.andReturn().getResponse().getContentAsString();
+		int facturaId = ((Number) JsonPath.read(f, "$.id")).intValue();
+
+		mockMvc.perform(post("/facturas/" + facturaId + "/asignar")
+				.header("Authorization", "Bearer " + token)
+				.contentType(MediaType.APPLICATION_JSON)
+				.content("{\"items\":[{\"origen\":\"CONSIGNACION\",\"itemId\":" + remitoItemId + "}]}"))
+				.andExpect(status().isNoContent());
+
+		mockMvc.perform(get("/facturas/pendientes")
+				.header("Authorization", "Bearer " + token).param("cuentaProveedorId", "1"))
+				.andExpect(jsonPath("$.length()").value(0));
+	}
+
+	@Test
+	void noSeAsignaUnaVentaDeComercioDeOtraCuenta() throws Exception {
+		int remitoItemId = liquidarVentaDeComercio(1);
+
+		String f = mockMvc.perform(post("/facturas")
+				.header("Authorization", "Bearer " + token)
+				.contentType(MediaType.APPLICATION_JSON)
+				.content(factura(2, "F-CONSIG-2", 600.0)))
+				.andReturn().getResponse().getContentAsString();
+		int facturaId = ((Number) JsonPath.read(f, "$.id")).intValue();
+
+		mockMvc.perform(post("/facturas/" + facturaId + "/asignar")
+				.header("Authorization", "Bearer " + token)
+				.contentType(MediaType.APPLICATION_JSON)
+				.content("{\"items\":[{\"origen\":\"CONSIGNACION\",\"itemId\":" + remitoItemId + "}]}"))
+				.andExpect(status().isBadRequest());
+	}
+
+	/**
+	 * El resumen por cuenta (el que arma el desplegable) tiene que coincidir con el detalle: sin
+	 * esto, una cuenta con pendientes solo de consignacion mostraria 0 y quedaria invisible.
+	 */
+	@Test
+	void elResumenPorCuentaIncluyeLoVendidoEnConsignacion() throws Exception {
+		liquidarVentaDeComercio(2);
+
+		mockMvc.perform(get("/cuentasproveedor/pendiente")
+				.header("Authorization", "Bearer " + token))
+				.andExpect(status().isOk())
+				.andExpect(jsonPath("$[?(@.distribuidora == 'Distribuidora test')].totalPendiente").value(2000.0))
+				.andExpect(jsonPath("$[?(@.distribuidora == 'Distribuidora test')].montoPendiente").value(1200.0));
+	}
+
 	// --- Alta de factura ---
 
 	@Test
@@ -207,7 +310,7 @@ public class FacturaControllerTest {
 		mockMvc.perform(post("/facturas/" + facturaId + "/asignar")
 				.header("Authorization", "Bearer " + token)
 				.contentType(MediaType.APPLICATION_JSON)
-				.content("{\"items\":[{\"ventaItemId\":" + itemId + "}]}"))
+				.content("{\"items\":[{\"origen\":\"VENTA\",\"itemId\":" + itemId + "}]}"))
 				.andExpect(status().isNoContent());
 
 		mockMvc.perform(get("/facturas/pendientes")
@@ -229,7 +332,7 @@ public class FacturaControllerTest {
 		mockMvc.perform(post("/facturas/" + facturaId + "/asignar")
 				.header("Authorization", "Bearer " + token)
 				.contentType(MediaType.APPLICATION_JSON)
-				.content("{\"items\":[{\"ventaItemId\":" + itemId + ",\"margenPct\":35.0}]}"))
+				.content("{\"items\":[{\"origen\":\"VENTA\",\"itemId\":" + itemId + ",\"margenPct\":35.0}]}"))
 				.andExpect(status().isNoContent());
 
 		mockMvc.perform(get("/ventas/" + (itemId))
@@ -253,7 +356,7 @@ public class FacturaControllerTest {
 		mockMvc.perform(post("/facturas/" + facturaId1 + "/asignar")
 				.header("Authorization", "Bearer " + token)
 				.contentType(MediaType.APPLICATION_JSON)
-				.content("{\"items\":[{\"ventaItemId\":" + itemId + "}]}"))
+				.content("{\"items\":[{\"origen\":\"VENTA\",\"itemId\":" + itemId + "}]}"))
 				.andExpect(status().isNoContent());
 
 		String f2 = mockMvc.perform(post("/facturas")
@@ -265,7 +368,7 @@ public class FacturaControllerTest {
 		mockMvc.perform(post("/facturas/" + facturaId2 + "/asignar")
 				.header("Authorization", "Bearer " + token)
 				.contentType(MediaType.APPLICATION_JSON)
-				.content("{\"items\":[{\"ventaItemId\":" + itemId + "}]}"))
+				.content("{\"items\":[{\"origen\":\"VENTA\",\"itemId\":" + itemId + "}]}"))
 				.andExpect(status().isBadRequest());
 	}
 
@@ -283,7 +386,7 @@ public class FacturaControllerTest {
 		mockMvc.perform(post("/facturas/" + facturaId + "/asignar")
 				.header("Authorization", "Bearer " + token)
 				.contentType(MediaType.APPLICATION_JSON)
-				.content("{\"items\":[{\"ventaItemId\":" + itemId + "}]}"))
+				.content("{\"items\":[{\"origen\":\"VENTA\",\"itemId\":" + itemId + "}]}"))
 				.andExpect(status().isBadRequest());
 	}
 
@@ -430,7 +533,7 @@ public class FacturaControllerTest {
 		mockMvc.perform(post("/facturas/" + facturaId + "/asignar")
 				.header("Authorization", "Bearer " + token)
 				.contentType(MediaType.APPLICATION_JSON)
-				.content("{\"items\":[{\"ventaItemId\":" + itemId + "}]}"))
+				.content("{\"items\":[{\"origen\":\"VENTA\",\"itemId\":" + itemId + "}]}"))
 				.andExpect(status().isNoContent());
 
 		mockMvc.perform(put("/facturas/" + facturaId)
@@ -533,7 +636,7 @@ public class FacturaControllerTest {
 		mockMvc.perform(post("/facturas/" + facturaId + "/asignar")
 				.header("Authorization", "Bearer " + token)
 				.contentType(MediaType.APPLICATION_JSON)
-				.content("{\"items\":[{\"ventaItemId\":" + itemId + "}]}"))
+				.content("{\"items\":[{\"origen\":\"VENTA\",\"itemId\":" + itemId + "}]}"))
 				.andExpect(status().isNoContent());
 
 		mockMvc.perform(delete("/facturas/" + facturaId)
@@ -674,7 +777,7 @@ public class FacturaControllerTest {
 		mockMvc.perform(post("/facturas/" + facturaId + "/asignar")
 				.header("Authorization", "Bearer " + token)
 				.contentType(MediaType.APPLICATION_JSON)
-				.content("{\"items\":[{\"ventaItemId\":" + itemId + "}]}"))
+				.content("{\"items\":[{\"origen\":\"VENTA\",\"itemId\":" + itemId + "}]}"))
 				.andExpect(status().isBadRequest());
 	}
 
@@ -780,7 +883,7 @@ public class FacturaControllerTest {
 		mockMvc.perform(post("/facturas/" + facturaId + "/asignar")
 				.header("Authorization", "Bearer " + token)
 				.contentType(MediaType.APPLICATION_JSON)
-				.content("{\"items\":[{\"ventaItemId\":" + itemId + "}]}"))
+				.content("{\"items\":[{\"origen\":\"VENTA\",\"itemId\":" + itemId + "}]}"))
 				.andExpect(status().isBadRequest());
 	}
 

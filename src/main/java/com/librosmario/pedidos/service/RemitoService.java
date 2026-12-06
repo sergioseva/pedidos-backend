@@ -6,7 +6,9 @@ import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Date;
 import java.util.HashSet;
+import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Map;
 import java.util.Set;
 import java.util.stream.Collectors;
 
@@ -20,6 +22,7 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
 import com.librosmario.pedidos.entity.Comercio;
+import com.librosmario.pedidos.entity.CuentaProveedor;
 import com.librosmario.pedidos.entity.Distribuidora;
 import com.librosmario.pedidos.entity.Remito;
 import com.librosmario.pedidos.entity.RemitoItem;
@@ -27,8 +30,10 @@ import com.librosmario.pedidos.exception.BadRequestException;
 import com.librosmario.pedidos.exception.ResourceNotFoundException;
 import com.librosmario.pedidos.entity.Catalogo;
 import com.librosmario.pedidos.entity.RemitoItem;
+import com.librosmario.pedidos.payload.ActualizacionCuentaProveedorDTO;
 import com.librosmario.pedidos.payload.ActualizacionPrecioDTO;
 import com.librosmario.pedidos.payload.ConsignacionEstadoCuentaDTO;
+import com.librosmario.pedidos.payload.CuentaProveedorDeConsignacionDTO;
 import com.librosmario.pedidos.payload.ResultadoPreciosDTO;
 import com.librosmario.pedidos.entity.BorradorRemito;
 import com.librosmario.pedidos.payload.BorradorDTO;
@@ -36,6 +41,7 @@ import com.librosmario.pedidos.repository.BorradorRemitoRepository;
 import com.librosmario.pedidos.repository.CatalogoRepository;
 import com.librosmario.pedidos.entity.Recibo;
 import com.librosmario.pedidos.repository.ComercioRepository;
+import com.librosmario.pedidos.repository.CuentaProveedorRepository;
 import com.librosmario.pedidos.repository.ReciboRepository;
 import com.librosmario.pedidos.repository.DistribuidoraRepository;
 import com.librosmario.pedidos.repository.RemitoItemRepository;
@@ -68,12 +74,16 @@ public class RemitoService {
 	@Autowired
 	BorradorRemitoRepository borradorRepository;
 
+	@Autowired
+	CuentaProveedorRepository cuentaProveedorRepository;
+
 	public Remito createRemito(Remito remito) {
 		normalizarDestinatario(remito);
 
 		if (remito.getItems() != null) {
 			for (RemitoItem item : remito.getItems()) {
 				item.setRi_remito_re(remito);
+				resolverCuentaProveedor(item);
 			}
 		}
 		remito = repository.save(remito);
@@ -106,6 +116,7 @@ public class RemitoService {
 			for (RemitoItem item : remitoDetails.getItems()) {
 				item.setRi_remito_re(remito);
 				item.setRi_remito_item_k(null);
+				resolverCuentaProveedor(item);
 			}
 			remito.setItems(new ArrayList<>(remitoDetails.getItems()));
 		}
@@ -115,6 +126,13 @@ public class RemitoService {
 		return remito;
 	}
 
+	/**
+	 * Sin @Transactional, findById devuelve el remito ya DETACHED (su propia transaccion de
+	 * lectura ya cerro). repository.delete() sobre una entidad detached la mergea primero, y el
+	 * merge de un remito cuyos items (cascade ALL) siguen en el objeto los reinserta -- deshaciendo
+	 * el deleteAll de arriba y dejando el remito entero intacto aunque la llamada devuelva 204.
+	 */
+	@Transactional
 	public void deleteRemito(Integer id) {
 		Remito remito = repository.findById(id)
 				.orElseThrow(() -> new ResourceNotFoundException("Remito", "id", id));
@@ -157,6 +175,27 @@ public class RemitoService {
 		}
 	}
 
+	/**
+	 * Cuenta de proveedor opcional por item, solo tiene sentido en un remito de CONSIGNACION
+	 * (entrega a un comercio): de que distribuidor es el libro que la libreria tiene en
+	 * consignacion y a su vez consigna al comercio. Null para un libro de stock propio, que no se
+	 * toca. Mismo motivo que normalizarDestinatario para traer la entidad manejada: sin esto,
+	 * guardar el remito intentaria INSERTar una cuenta que ya existe.
+	 */
+	private void resolverCuentaProveedor(RemitoItem item) {
+		if (item.getCuentaProveedor() == null || item.getCuentaProveedor().getId() == null) {
+			item.setCuentaProveedor(null);
+			return;
+		}
+		Integer cuentaProveedorId = item.getCuentaProveedor().getId();
+		CuentaProveedor managed = cuentaProveedorRepository.findById(cuentaProveedorId)
+				.orElseThrow(() -> new ResourceNotFoundException("CuentaProveedor", "id", cuentaProveedorId));
+		item.setCuentaProveedor(managed);
+		if (item.getMargenPct() == null) {
+			item.setMargenPct(managed.getMargen());
+		}
+	}
+
 	public Remito findById(Integer id) {
 		return repository.findById(id)
 				.orElseThrow(() -> new ResourceNotFoundException("Remito", "id", id));
@@ -188,6 +227,72 @@ public class RemitoService {
 		remitoItemRepository.saveAll(items);
 		logger.info("Precio actualizado a '{}' en {} items del comercio '{}'",
 				actualizacion.getPrecio(), items.size(), actualizacion.getComercioId());
+	}
+
+	/**
+	 * Cuenta de proveedor nueva para un titulo que un comercio ya tiene en consignacion, sin
+	 * reabrir el remito de entrega ya firmado -- igual que actualizarPrecio, pero para la cuenta.
+	 * Resuelve el reclamo de los libros consignados antes de que existiera esta cuenta (o antes de
+	 * saber de que cuenta eran): se corrige aca y, al liquidarse la venta, LiquidacionConsignacionService
+	 * ya la encuentra en itemsDeConsignacion.
+	 *
+	 * Solo toca entregas pendientes (CONSIGNACION), nunca una venta ya liquidada: esa ya cerro sin
+	 * cuenta y retocarla ahora facturaria algo que en su momento se vendio como stock propio.
+	 */
+	@Transactional
+	public void actualizarCuentaProveedor(ActualizacionCuentaProveedorDTO actualizacion) {
+		if (actualizacion.getComercioId() == null) {
+			throw new BadRequestException("Falta el comercio");
+		}
+
+		String clave = claveTitulo(actualizacion.getIsbn(), actualizacion.getNombreLibro());
+		List<RemitoItem> items = remitoItemRepository.itemsDeConsignacion(actualizacion.getComercioId()).stream()
+				.filter(i -> claveTitulo(i.getRi_isbn(), i.getRi_nombre_libro()).equals(clave))
+				.collect(Collectors.toList());
+
+		if (items.isEmpty()) {
+			throw new ResourceNotFoundException("Titulo en consignacion", "titulo",
+					actualizacion.getNombreLibro());
+		}
+
+		if (actualizacion.getCuentaProveedorId() == null) {
+			items.forEach(i -> {
+				i.setCuentaProveedor(null);
+				i.setMargenPct(null);
+			});
+		} else {
+			CuentaProveedor cuenta = cuentaProveedorRepository.findById(actualizacion.getCuentaProveedorId())
+					.orElseThrow(() -> new ResourceNotFoundException(
+							"CuentaProveedor", "id", actualizacion.getCuentaProveedorId()));
+			double margen = actualizacion.getMargenPct() != null ? actualizacion.getMargenPct() : cuenta.getMargen();
+			items.forEach(i -> {
+				i.setCuentaProveedor(cuenta);
+				i.setMargenPct(margen);
+			});
+		}
+		remitoItemRepository.saveAll(items);
+		logger.info("Cuenta de proveedor actualizada en {} items del comercio '{}'",
+				items.size(), actualizacion.getComercioId());
+	}
+
+	/**
+	 * De que cuenta es, hoy, cada titulo que este comercio tiene en consignacion -- para que la
+	 * pantalla de estado de cuenta pueda mostrar la cuenta ya elegida junto a cada fila. Si un
+	 * mismo titulo se entrego mas de una vez con cuentas distintas, gana la entrega mas reciente
+	 * (itemsDeConsignacion ya viene ordenada por fecha ASC, asi que la ultima pisa el mapa) --
+	 * mismo criterio que LiquidacionConsignacionService usa al liquidar una venta.
+	 */
+	public List<CuentaProveedorDeConsignacionDTO> cuentasProveedorDeConsignacion(Integer comercioId) {
+		Map<String, RemitoItem> porTitulo = new LinkedHashMap<>();
+		for (RemitoItem item : remitoItemRepository.itemsDeConsignacion(comercioId)) {
+			if (item.getCuentaProveedor() != null) {
+				porTitulo.put(claveTitulo(item.getRi_isbn(), item.getRi_nombre_libro()), item);
+			}
+		}
+		return porTitulo.values().stream()
+				.map(i -> new CuentaProveedorDeConsignacionDTO(
+						i.getRi_isbn(), i.getRi_nombre_libro(), i.getCuentaProveedor().getId(), i.getMargenPct()))
+				.collect(Collectors.toList());
 	}
 
 	/**

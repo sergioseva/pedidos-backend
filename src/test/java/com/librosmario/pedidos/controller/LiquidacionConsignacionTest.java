@@ -169,6 +169,38 @@ public class LiquidacionConsignacionTest {
 				.andExpect(jsonPath("$.items[0].ri_cantidad").value(3));
 	}
 
+	/**
+	 * El reclamo real: lo que la libreria consigna a un comercio puede a su vez ser de una cuenta
+	 * de proveedor (data.sql: la entrega de 'El Principito' al comercio 1 es de la cuenta 1), y el
+	 * remito de venta que genera la liquidacion tiene que heredarla -- para poder facturarla
+	 * despues igual que una venta de mostrador.
+	 */
+	@Test
+	void elRemitoDeVentaHeredaLaCuentaDeProveedorDeLaEntrega() throws Exception {
+		String respuesta = liquidar(linea(2, 0))
+				.andExpect(status().isCreated())
+				.andReturn().getResponse().getContentAsString();
+		String ventaId = respuesta.replaceAll(".*\"remitoVentaId\":(\\d+).*", "$1");
+
+		mockMvc.perform(get("/remitos/" + ventaId).header("Authorization", "Bearer " + token))
+				.andExpect(jsonPath("$.items[0].cuentaProveedor.id").value(1))
+				.andExpect(jsonPath("$.items[0].margenPct").value(40.0));
+	}
+
+	/** 'Rayuela' (comercio 2) se entrego sin cuenta de proveedor: es stock propio. */
+	@Test
+	void unaVentaDeStockPropioNoHeredaNingunaCuenta() throws Exception {
+		String respuesta = liquidar("{\"comercioId\":2,\"registrarPago\":false,\"lineas\":[{"
+				+ "\"isbn\":\"978-5555555555\",\"nombreLibro\":\"Rayuela\",\"precio\":3000.0,"
+				+ "\"cantidadVendida\":2,\"cantidadDevuelta\":0}]}")
+				.andExpect(status().isCreated())
+				.andReturn().getResponse().getContentAsString();
+		String ventaId = respuesta.replaceAll(".*\"remitoVentaId\":(\\d+).*", "$1");
+
+		mockMvc.perform(get("/remitos/" + ventaId).header("Authorization", "Bearer " + token))
+				.andExpect(jsonPath("$.items[0].cuentaProveedor").doesNotExist());
+	}
+
 	// --- El saldo es lo que no se puede romper ---
 
 	@Test
@@ -347,6 +379,104 @@ public class LiquidacionConsignacionTest {
 				.header("Authorization", "Bearer " + token)
 				.contentType(MediaType.APPLICATION_JSON)
 				.content("{\"comercioId\":1,\"isbn\":\"000\",\"nombreLibro\":\"Ajeno\",\"precio\":10}"))
+				.andExpect(status().isNotFound());
+	}
+
+	// --- Cuenta de proveedor actualizable (libros consignados antes de que existiera esta cuenta) ---
+
+	/**
+	 * 'El Principito' del comercio 1 se entrego en dos remitos (data.sql): 3 ejemplares de la
+	 * cuenta 1 (remito 3) y 2 de stock propio (remito 4, sin cuenta). La cuenta vigente a mostrar
+	 * es la de la entrega mas reciente CON cuenta -- mismo criterio que usa la liquidacion.
+	 */
+	@Test
+	void cuentasProveedorDeConsignacionTraeLaCuentaVigente() throws Exception {
+		mockMvc.perform(get("/remitos/consignacion/1/cuentasproveedor")
+				.header("Authorization", "Bearer " + token))
+				.andExpect(status().isOk())
+				.andExpect(jsonPath("$[?(@.nombreLibro == 'El Principito')].cuentaProveedorId").value(1))
+				.andExpect(jsonPath("$[?(@.nombreLibro == 'El Principito')].margenPct").value(40.0));
+	}
+
+	/** 'Martin Fierro' (remito 3, item 6) nunca tuvo cuenta: es stock propio y no debe listarse. */
+	@Test
+	void cuentasProveedorDeConsignacionNoIncluyeStockPropio() throws Exception {
+		mockMvc.perform(get("/remitos/consignacion/1/cuentasproveedor")
+				.header("Authorization", "Bearer " + token))
+				.andExpect(status().isOk())
+				.andExpect(jsonPath("$[?(@.nombreLibro == 'Martin Fierro')]").isEmpty());
+	}
+
+	private org.springframework.test.web.servlet.ResultActions actualizarCuentaProveedor(Integer cuentaProveedorId) throws Exception {
+		String cuenta = cuentaProveedorId == null ? "null" : cuentaProveedorId.toString();
+		return mockMvc.perform(put("/remitos/consignacion/cuentaproveedor")
+				.header("Authorization", "Bearer " + token)
+				.contentType(MediaType.APPLICATION_JSON)
+				.content("{\"comercioId\":1,\"isbn\":\"978-1234567890\","
+						+ "\"nombreLibro\":\"El Principito\",\"cuentaProveedorId\":" + cuenta + "}"));
+	}
+
+	/** Corrige las DOS entregas del titulo a la vez, aunque una ya tuviera otra cuenta cargada. */
+	@Test
+	void actualizarCuentaProveedorAplicaATodasLasEntregasDelTitulo() throws Exception {
+		actualizarCuentaProveedor(2).andExpect(status().isNoContent());
+
+		mockMvc.perform(get("/remitos/consignacion/1/cuentasproveedor")
+				.header("Authorization", "Bearer " + token))
+				.andExpect(jsonPath("$[?(@.nombreLibro == 'El Principito')].cuentaProveedorId").value(2))
+				.andExpect(jsonPath("$[?(@.nombreLibro == 'El Principito')].margenPct").value(45.0));
+	}
+
+	/** Lo que se liquida de ahi en mas tiene que heredar la cuenta corregida, no la vieja. */
+	@Test
+	void unaVentaPosteriorHeredaLaCuentaCorregida() throws Exception {
+		actualizarCuentaProveedor(2).andExpect(status().isNoContent());
+
+		String respuesta = liquidar(linea(2, 0))
+				.andExpect(status().isCreated())
+				.andReturn().getResponse().getContentAsString();
+		String ventaId = respuesta.replaceAll(".*\"remitoVentaId\":(\\d+).*", "$1");
+
+		mockMvc.perform(get("/remitos/" + ventaId).header("Authorization", "Bearer " + token))
+				.andExpect(jsonPath("$.items[0].cuentaProveedor.id").value(2))
+				.andExpect(jsonPath("$.items[0].margenPct").value(45.0));
+	}
+
+	@Test
+	void actualizarCuentaProveedorPermiteElegirMargenPropio() throws Exception {
+		mockMvc.perform(put("/remitos/consignacion/cuentaproveedor")
+				.header("Authorization", "Bearer " + token)
+				.contentType(MediaType.APPLICATION_JSON)
+				.content("{\"comercioId\":1,\"isbn\":\"978-1234567890\",\"nombreLibro\":\"El Principito\","
+						+ "\"cuentaProveedorId\":2,\"margenPct\":15.0}"))
+				.andExpect(status().isNoContent());
+
+		mockMvc.perform(get("/remitos/consignacion/1/cuentasproveedor")
+				.header("Authorization", "Bearer " + token))
+				.andExpect(jsonPath("$[?(@.nombreLibro == 'El Principito')].margenPct").value(15.0));
+	}
+
+	/** null vuelve el titulo a stock propio: deja de listarse y de heredarse al vender. */
+	@Test
+	void actualizarCuentaProveedorANullVuelveAStockPropio() throws Exception {
+		actualizarCuentaProveedor(null).andExpect(status().isNoContent());
+
+		mockMvc.perform(get("/remitos/consignacion/1/cuentasproveedor")
+				.header("Authorization", "Bearer " + token))
+				.andExpect(jsonPath("$[?(@.nombreLibro == 'El Principito')]").isEmpty());
+	}
+
+	@Test
+	void actualizarCuentaProveedorConCuentaInexistenteEsRechazada() throws Exception {
+		actualizarCuentaProveedor(999).andExpect(status().isNotFound());
+	}
+
+	@Test
+	void noSePuedeActualizarCuentaDeUnTituloQueElComercioNoTiene() throws Exception {
+		mockMvc.perform(put("/remitos/consignacion/cuentaproveedor")
+				.header("Authorization", "Bearer " + token)
+				.contentType(MediaType.APPLICATION_JSON)
+				.content("{\"comercioId\":1,\"isbn\":\"000\",\"nombreLibro\":\"Ajeno\",\"cuentaProveedorId\":1}"))
 				.andExpect(status().isNotFound());
 	}
 

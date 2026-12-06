@@ -13,6 +13,7 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
 import com.librosmario.pedidos.entity.Comercio;
+import com.librosmario.pedidos.entity.CuentaProveedor;
 import com.librosmario.pedidos.entity.MedioPago;
 import com.librosmario.pedidos.entity.Recibo;
 import com.librosmario.pedidos.entity.Remito;
@@ -203,12 +204,31 @@ public class LiquidacionConsignacionService {
 		return normalizar(isbn) + "|" + normalizar(nombreLibro);
 	}
 
+	/**
+	 * De que cuenta de proveedor vino cada titulo entregado a este comercio, para copiarla al
+	 * remito de venta: un libro de stock propio nunca tuvo cuenta en la entrega y no entra aca,
+	 * asi que esos titulos quedan sin mapeo (y el remito de venta tampoco les pone cuenta).
+	 */
+	private Map<String, CuentaProveedor> cuentaProveedorPorTitulo(Comercio comercio) {
+		Map<String, CuentaProveedor> cuentas = new HashMap<>();
+		for (RemitoItem entregado : remitoItemRepository.itemsDeConsignacion(comercio.getId())) {
+			if (entregado.getCuentaProveedor() != null) {
+				cuentas.put(claveTitulo(entregado.getRi_isbn(), entregado.getRi_nombre_libro()),
+						entregado.getCuentaProveedor());
+			}
+		}
+		return cuentas;
+	}
+
 	private String normalizar(String valor) {
 		return valor == null ? "" : valor.trim().toLowerCase();
 	}
 
 	private Remito crearRemito(Comercio comercio, Date fecha, String tipo, String observaciones,
 			List<LineaLiquidacionDTO> lineas, java.util.function.Function<LineaLiquidacionDTO, Integer> cantidad) {
+		Map<String, CuentaProveedor> cuentasEntregadas = Remito.TIPO_VENTA_CONSIGNACION.equals(tipo)
+				? cuentaProveedorPorTitulo(comercio)
+				: null;
 		List<RemitoItem> items = new ArrayList<>();
 		for (LineaLiquidacionDTO linea : lineas) {
 			int cant = cantidad.apply(linea);
@@ -222,6 +242,13 @@ public class LiquidacionConsignacionService {
 			item.setRi_isbn(linea.getIsbn());
 			item.setRi_precio(linea.getPrecio());
 			item.setRi_cantidad(cant);
+			if (cuentasEntregadas != null) {
+				CuentaProveedor cuenta = cuentasEntregadas.get(claveTitulo(linea.getIsbn(), linea.getNombreLibro()));
+				if (cuenta != null) {
+					item.setCuentaProveedor(cuenta);
+					item.setMargenPct(cuenta.getMargen());
+				}
+			}
 			items.add(item);
 		}
 		if (items.isEmpty()) {

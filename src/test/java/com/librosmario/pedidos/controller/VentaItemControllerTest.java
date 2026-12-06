@@ -103,7 +103,7 @@ public class VentaItemControllerTest {
 		mockMvc.perform(post("/facturas/" + facturaId + "/asignar")
 				.header("Authorization", "Bearer " + token)
 				.contentType(MediaType.APPLICATION_JSON)
-				.content("{\"items\":[{\"ventaItemId\":" + itemId + "}]}"))
+				.content("{\"items\":[{\"origen\":\"VENTA\",\"itemId\":" + itemId + "}]}"))
 				.andExpect(status().isNoContent());
 
 		mockMvc.perform(put("/ventaitems/" + itemId + "/proveedor")

@@ -61,10 +61,34 @@ public class RemitoItem {
 	 
 	 @Column(name="ri_factura")
 	 private String ri_factura;
-	 
+
 	 @Column(name="ri_motivo")
 	 private String ri_motivo;
-	 
+
+	 /**
+	  * Cuenta de proveedor a la que pertenece este libro, cuando la libreria lo tiene en
+	  * consignacion de un distribuidor y a su vez lo consigna a un comercio -- mismo circuito que
+	  * VentaItem.cuentaProveedor, pero la venta la hizo el comercio, no el mostrador. Se elige al
+	  * entregar (remito de tipo CONSIGNACION); null para un libro de stock propio, que no pasa por
+	  * este circuito. Solo importa en el remito de venta (VENTA_CONSIGNACION) generado al
+	  * liquidar: ese es el que entra en Pendientes de Facturar.
+	  */
+	 @ManyToOne
+	 @JoinColumn(name="ri_cuenta_proveedor_cp")
+	 private CuentaProveedor cuentaProveedor;
+
+	 /** Mismo sentido que VentaItem.margenPct: editable hasta que el item se asigna a una factura real. */
+	 @Column(name="ri_margen")
+	 private Double margenPct;
+
+	 /**
+	  * Factura de la distribuidora que cubre esta venta en consignacion. Null mientras esta
+	  * pendiente de facturar; una vez asignada, el item queda fuera de Pendientes de Facturar.
+	  */
+	 @ManyToOne
+	 @JoinColumn(name="ri_factura_fa")
+	 private Factura factura;
+
 
 	public Integer getRi_remito_item_k() {
 		return ri_remito_item_k;
@@ -144,6 +168,34 @@ public class RemitoItem {
 	public void setRi_motivo(String ri_motivo) {
 		this.ri_motivo = ri_motivo;
 	}
-	
-	  
+
+	public CuentaProveedor getCuentaProveedor() {
+		return cuentaProveedor;
+	}
+	public void setCuentaProveedor(CuentaProveedor cuentaProveedor) {
+		this.cuentaProveedor = cuentaProveedor;
+	}
+
+	public Double getMargenPct() {
+		return margenPct;
+	}
+	public void setMargenPct(Double margenPct) {
+		this.margenPct = margenPct;
+	}
+
+	public Factura getFactura() {
+		return factura;
+	}
+	public void setFactura(Factura factura) {
+		this.factura = factura;
+	}
+
+	/** Lo que la distribuidora le va a facturar por esta linea, con el margen que tenga asignado hoy. */
+	public double getMontoAFacturar() {
+		double cant = ri_cantidad == null ? 0 : ri_cantidad;
+		double prec = getPrecioVigente() == null ? 0d : getPrecioVigente();
+		double margen = margenPct == null ? 0d : margenPct;
+		return cant * prec - (cant * prec * margen / 100d);
+	}
+
 }

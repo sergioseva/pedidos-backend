@@ -61,7 +61,10 @@ insert into re_remito(re_remito_k, re_fecha, re_distribuidora_ed, re_observacion
 insert into ri_remito_item(ri_remito_item_k, ri_remito_re, ri_cantidad, ri_nombre_libro, ri_autor, ri_editorial, ri_isbn, ri_precio) values (1, 1, 2, 'El Principito', 'Saint-Exupery', 'Salamandra', '978-1234567890', 1500.00);
 insert into ri_remito_item(ri_remito_item_k, ri_remito_re, ri_cantidad, ri_nombre_libro, ri_autor, ri_editorial, ri_isbn, ri_precio) values (2, 1, 1, 'Cien anos de soledad', 'Garcia Marquez', 'Sudamericana', '978-0987654321', 2500.00);
 -- El mismo titulo en dos remitos al mismo comercio: 3 + 2 = 5 ejemplares en una sola fila.
-insert into ri_remito_item(ri_remito_item_k, ri_remito_re, ri_cantidad, ri_nombre_libro, ri_autor, ri_editorial, ri_isbn, ri_precio) values (3, 3, 3, 'El Principito', 'Saint-Exupery', 'Salamandra', '978-1234567890', 1000.00);
+-- Esta entrega es de la cuenta de proveedor 1 (distribuidora 1, sin titular, margen 40%): al
+-- liquidar una venta de 'El Principito' para el comercio 1, el remito de venta tiene que heredar
+-- esta misma cuenta (ver FacturaControllerTest, pendientes de facturar por consignacion).
+insert into ri_remito_item(ri_remito_item_k, ri_remito_re, ri_cantidad, ri_nombre_libro, ri_autor, ri_editorial, ri_isbn, ri_precio, ri_cuenta_proveedor_cp, ri_margen) values (3, 3, 3, 'El Principito', 'Saint-Exupery', 'Salamandra', '978-1234567890', 1000.00, 1, 40.0);
 insert into ri_remito_item(ri_remito_item_k, ri_remito_re, ri_cantidad, ri_nombre_libro, ri_autor, ri_editorial, ri_isbn, ri_precio) values (4, 4, 2, 'El Principito', 'Saint-Exupery', 'Salamandra', '978-1234567890', 1000.00);
 insert into ri_remito_item(ri_remito_item_k, ri_remito_re, ri_cantidad, ri_nombre_libro, ri_autor, ri_editorial, ri_isbn, ri_precio) values (5, 5, 4, 'Rayuela', 'Cortazar', 'Alfaguara', '978-5555555555', 3000.00);
 -- Segundo titulo del comercio 1, para probar que cada remito lleva solo su lado.

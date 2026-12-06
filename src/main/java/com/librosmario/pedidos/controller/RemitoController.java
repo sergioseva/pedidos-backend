@@ -2,8 +2,6 @@ package com.librosmario.pedidos.controller;
 
 import java.util.List;
 
-import org.apache.logging.log4j.LogManager;
-import org.apache.logging.log4j.Logger;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.data.repository.query.Param;
 import org.springframework.http.HttpHeaders;
@@ -22,7 +20,9 @@ import org.springframework.web.server.ResponseStatusException;
 
 import com.librosmario.pedidos.entity.Recibo;
 import com.librosmario.pedidos.entity.Remito;
+import com.librosmario.pedidos.payload.ActualizacionCuentaProveedorDTO;
 import com.librosmario.pedidos.payload.ActualizacionPrecioDTO;
+import com.librosmario.pedidos.payload.CuentaProveedorDeConsignacionDTO;
 import com.librosmario.pedidos.payload.BorradorDTO;
 import com.librosmario.pedidos.payload.ConsignacionEstadoCuentaDTO;
 import com.librosmario.pedidos.payload.ResultadoPreciosDTO;
@@ -34,33 +34,27 @@ import com.librosmario.pedidos.service.RemitoService;
 @RestController
 public class RemitoController {
 
-	private static final Logger logger = LogManager.getLogger(RemitoController.class);
-
 	@Autowired
 	RemitoService service;
 
 	@Autowired
 	LiquidacionConsignacionService liquidacionService;
 
+	/**
+	 * Sin try/catch a proposito, como los controladores de contabilidad: envolver todo en un 500
+	 * tapaba el 404 real de una cuenta de proveedor, comercio o distribuidora inexistente (su
+	 * propio @ResponseStatus en ResourceNotFoundException nunca llegaba a verse).
+	 */
 	@PostMapping(value = "/remitos", consumes = {"application/json"})
 	public ResponseEntity<Remito> createRemito(@RequestBody Remito remito) {
-		try {
-			Remito created = service.createRemito(remito);
-			return new ResponseEntity<>(created, HttpStatus.CREATED);
-		} catch (Exception e) {
-			logger.error("Error saving remito", e);
-			throw new ResponseStatusException(HttpStatus.INTERNAL_SERVER_ERROR, "There was an error saving the remito", e);
-		}
+		Remito created = service.createRemito(remito);
+		return new ResponseEntity<>(created, HttpStatus.CREATED);
 	}
 
 	@PutMapping(value = "/remitos/{id}", consumes = {"application/json"})
 	public ResponseEntity<Remito> updateRemito(@PathVariable Integer id, @RequestBody Remito remito) {
-		try {
-			Remito updated = service.updateRemito(id, remito);
-			return ResponseEntity.ok(updated);
-		} catch (Exception e) {
-			throw new ResponseStatusException(HttpStatus.INTERNAL_SERVER_ERROR, "There was an error updating the remito", e);
-		}
+		Remito updated = service.updateRemito(id, remito);
+		return ResponseEntity.ok(updated);
 	}
 
 	@GetMapping(value = "/remitos/{id}")
@@ -155,6 +149,20 @@ public class RemitoController {
 	public ResponseEntity<Void> actualizarPrecio(@RequestBody ActualizacionPrecioDTO actualizacion) {
 		service.actualizarPrecio(actualizacion);
 		return ResponseEntity.noContent().build();
+	}
+
+	/** Deja una cuenta de proveedor nueva (o la quita) para un titulo que el comercio tiene en consignacion. */
+	@PutMapping(value = "/remitos/consignacion/cuentaproveedor", consumes = {"application/json"})
+	public ResponseEntity<Void> actualizarCuentaProveedor(@RequestBody ActualizacionCuentaProveedorDTO actualizacion) {
+		service.actualizarCuentaProveedor(actualizacion);
+		return ResponseEntity.noContent().build();
+	}
+
+	/** De que cuenta de proveedor es, hoy, cada titulo que este comercio tiene en consignacion. */
+	@GetMapping(value = "/remitos/consignacion/{comercioId}/cuentasproveedor")
+	public ResponseEntity<List<CuentaProveedorDeConsignacionDTO>> cuentasProveedorDeConsignacion(
+			@PathVariable Integer comercioId) {
+		return ResponseEntity.ok(service.cuentasProveedorDeConsignacion(comercioId));
 	}
 
 	/** Trae del catalogo los precios vigentes de lo que el comercio tiene en consignacion. */

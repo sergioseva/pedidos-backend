@@ -109,6 +109,36 @@ public class RemitoControllerTest {
 		mockMvc.perform(delete("/remitos/" + id)
 				.header("Authorization", "Bearer " + token))
 				.andExpect(status().isNoContent());
+
+		mockMvc.perform(get("/remitos/" + id)
+				.header("Authorization", "Bearer " + token))
+				.andExpect(status().isNotFound());
+	}
+
+	/**
+	 * Sin @Transactional, delete devolvia 204 pero el remito (y sus items) seguian ahi: findById
+	 * lo trae ya detached, y repository.delete() sobre un detached lo mergea primero, lo que
+	 * reinserta los items (cascade ALL) que el deleteAll de arriba ya habia borrado.
+	 */
+	@Test
+	void deleteRemitoConItemsLoBorraDeVerdad() throws Exception {
+		String response = mockMvc.perform(post("/remitos")
+				.header("Authorization", "Bearer " + token)
+				.contentType(MediaType.APPLICATION_JSON)
+				.content("{\"re_fecha\":\"2025-05-01\",\"re_observaciones\":\"To delete\","
+						+ "\"re_distribuidora_ed\":{\"id\":1},"
+						+ "\"items\":[{\"ri_nombre_libro\":\"Libro a borrar\",\"ri_cantidad\":1}]}"))
+				.andReturn().getResponse().getContentAsString();
+
+		String id = response.replaceAll(".*\"re_remito_k\":(\\d+).*", "$1");
+
+		mockMvc.perform(delete("/remitos/" + id)
+				.header("Authorization", "Bearer " + token))
+				.andExpect(status().isNoContent());
+
+		mockMvc.perform(get("/remitos/" + id)
+				.header("Authorization", "Bearer " + token))
+				.andExpect(status().isNotFound());
 	}
 
 	@Test
@@ -170,6 +200,51 @@ public class RemitoControllerTest {
 				.andExpect(jsonPath("$.re_comercio_cm.descripcion").value("Hotel Costa Azul"))
 				.andExpect(jsonPath("$.re_distribuidora_ed").doesNotExist())
 				.andExpect(jsonPath("$.total").value(1000.0));
+	}
+
+	/**
+	 * El reclamo real: un libro que la libreria consigna a un comercio puede a su vez ser de una
+	 * cuenta de proveedor (lo tiene en consignacion de un distribuidor), para despues poder
+	 * facturarlo cuando el comercio lo venda. Sin margen propio, se completa con el default de la
+	 * cuenta (40%), igual que una venta de mostrador.
+	 */
+	@Test
+	void createRemitoConsignacionConCuentaDeProveedorPorItem() throws Exception {
+		mockMvc.perform(post("/remitos")
+				.header("Authorization", "Bearer " + token)
+				.contentType(MediaType.APPLICATION_JSON)
+				.content("{\"re_fecha\":\"2025-06-01\",\"re_tipo\":\"CONSIGNACION\","
+						+ "\"re_comercio_cm\":{\"id\":1},"
+						+ "\"items\":[{\"ri_nombre_libro\":\"Libro Consig\",\"ri_cantidad\":2,\"ri_precio\":500.0,"
+						+ "\"cuentaProveedor\":{\"id\":1}}]}"))
+				.andExpect(status().isCreated())
+				.andExpect(jsonPath("$.items[0].cuentaProveedor.id").value(1))
+				.andExpect(jsonPath("$.items[0].margenPct").value(40.0));
+	}
+
+	@Test
+	void createRemitoConsignacionConCuentaDeProveedorInexistenteEsRechazada() throws Exception {
+		mockMvc.perform(post("/remitos")
+				.header("Authorization", "Bearer " + token)
+				.contentType(MediaType.APPLICATION_JSON)
+				.content("{\"re_fecha\":\"2025-06-01\",\"re_tipo\":\"CONSIGNACION\","
+						+ "\"re_comercio_cm\":{\"id\":1},"
+						+ "\"items\":[{\"ri_nombre_libro\":\"Libro Consig\",\"ri_cantidad\":2,\"ri_precio\":500.0,"
+						+ "\"cuentaProveedor\":{\"id\":999}}]}"))
+				.andExpect(status().isNotFound());
+	}
+
+	/** Sin cuenta de proveedor, el libro es de stock propio: no pasa por ese circuito. */
+	@Test
+	void createRemitoConsignacionSinCuentaDeProveedorQuedaEnNull() throws Exception {
+		mockMvc.perform(post("/remitos")
+				.header("Authorization", "Bearer " + token)
+				.contentType(MediaType.APPLICATION_JSON)
+				.content("{\"re_fecha\":\"2025-06-01\",\"re_tipo\":\"CONSIGNACION\","
+						+ "\"re_comercio_cm\":{\"id\":1},"
+						+ "\"items\":[{\"ri_nombre_libro\":\"Libro Consig\",\"ri_cantidad\":2,\"ri_precio\":500.0}]}"))
+				.andExpect(status().isCreated())
+				.andExpect(jsonPath("$.items[0].cuentaProveedor").doesNotExist());
 	}
 
 	/** Un remito de consignacion no debe arrastrar una distribuidora aunque el cliente la mande. */

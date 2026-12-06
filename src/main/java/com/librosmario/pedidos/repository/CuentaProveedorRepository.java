@@ -28,20 +28,28 @@ public interface CuentaProveedorRepository extends JpaRepository<CuentaProveedor
 
 	/**
 	 * Todas las cuentas de proveedor con lo que tienen hoy pendiente de facturar, en una sola
-	 * consulta.
+	 * consulta -- sumando tanto lo vendido de mostrador (VentaItem) como lo vendido por un
+	 * comercio en consignacion (RemitoItem de un remito VENTA_CONSIGNACION).
 	 *
-	 * El LEFT JOIN es lo que hace que aparezcan tambien las que no tienen ninguna venta pendiente:
-	 * si no, una cuenta recien creada desapareceria del desplegable y no se la podria elegir al
-	 * vender.
+	 * Cada fuente va en su propia subconsulta correlacionada, no en un JOIN: unir las dos tablas
+	 * a la misma cuenta en un solo FROM multiplicaria las filas (una por cada combinacion
+	 * VentaItem x RemitoItem) e inflaria las sumas. Sin JOIN no hace falta GROUP BY tampoco: cada
+	 * fila de CuentaProveedor ya es unica.
 	 */
 	@Query("SELECT new com.librosmario.pedidos.payload.ResumenCuentaProveedorDTO("
 			+ "  c.id, d.descripcion, c.titular, c.margen,"
-			+ "  coalesce(sum(i.cantidad * i.precio), 0D),"
-			+ "  coalesce(sum(i.cantidad * i.precio * (100 - coalesce(i.margenPct, 0)) / 100), 0D))"
+			+ "  coalesce((SELECT sum(i.cantidad * i.precio) FROM VentaItem i"
+			+ "            WHERE i.cuentaProveedor = c AND i.factura IS NULL), 0D)"
+			+ "  + coalesce((SELECT sum(ri.ri_cantidad * coalesce(ri.ri_precio_actual, ri.ri_precio)) FROM RemitoItem ri"
+			+ "              WHERE ri.cuentaProveedor = c AND ri.factura IS NULL"
+			+ "                AND ri.ri_remito_re.re_tipo = 'VENTA_CONSIGNACION'), 0D),"
+			+ "  coalesce((SELECT sum(i.cantidad * i.precio * (100 - coalesce(i.margenPct, 0)) / 100) FROM VentaItem i"
+			+ "            WHERE i.cuentaProveedor = c AND i.factura IS NULL), 0D)"
+			+ "  + coalesce((SELECT sum(ri.ri_cantidad * coalesce(ri.ri_precio_actual, ri.ri_precio) * (100 - coalesce(ri.margenPct, 0)) / 100) FROM RemitoItem ri"
+			+ "              WHERE ri.cuentaProveedor = c AND ri.factura IS NULL"
+			+ "                AND ri.ri_remito_re.re_tipo = 'VENTA_CONSIGNACION'), 0D))"
 			+ " FROM CuentaProveedor c"
 			+ " JOIN c.distribuidora d"
-			+ " LEFT JOIN VentaItem i ON i.cuentaProveedor = c AND i.factura IS NULL"
-			+ " GROUP BY c.id, d.descripcion, c.titular, c.margen"
 			+ " ORDER BY d.descripcion ASC, c.titular ASC")
 	List<ResumenCuentaProveedorDTO> resumenPendienteDeFacturar();
 }

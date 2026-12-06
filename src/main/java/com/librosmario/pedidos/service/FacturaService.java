@@ -2,12 +2,14 @@ package com.librosmario.pedidos.service;
 
 import java.text.ParseException;
 import java.text.SimpleDateFormat;
+import java.time.LocalDateTime;
+import java.time.ZoneId;
 import java.util.ArrayList;
+import java.util.Comparator;
 import java.util.Date;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
-import java.util.stream.Collectors;
 
 import org.apache.logging.log4j.LogManager;
 import org.apache.logging.log4j.Logger;
@@ -19,6 +21,7 @@ import com.librosmario.pedidos.entity.CuentaProveedor;
 import com.librosmario.pedidos.entity.Factura;
 import com.librosmario.pedidos.entity.Gasto;
 import com.librosmario.pedidos.entity.MedioPago;
+import com.librosmario.pedidos.entity.RemitoItem;
 import com.librosmario.pedidos.entity.VentaItem;
 import com.librosmario.pedidos.exception.BadRequestException;
 import com.librosmario.pedidos.exception.ResourceNotFoundException;
@@ -29,6 +32,7 @@ import com.librosmario.pedidos.payload.PendienteFacturarDTO;
 import com.librosmario.pedidos.repository.CuentaProveedorRepository;
 import com.librosmario.pedidos.repository.FacturaRepository;
 import com.librosmario.pedidos.repository.GastoRepository;
+import com.librosmario.pedidos.repository.RemitoItemRepository;
 import com.librosmario.pedidos.repository.VentaItemRepository;
 
 @Service
@@ -44,6 +48,9 @@ public class FacturaService {
 
 	@Autowired
 	VentaItemRepository ventaItemRepository;
+
+	@Autowired
+	RemitoItemRepository remitoItemRepository;
 
 	@Autowired
 	GastoRepository gastoRepository;
@@ -110,7 +117,8 @@ public class FacturaService {
 		if (dto.getTipo() == null || !Factura.TIPOS.contains(dto.getTipo())) {
 			throw new BadRequestException("Tipo de factura invalido: " + dto.getTipo());
 		}
-		if (!dto.getTipo().equals(factura.getTipo()) && ventaItemRepository.existsByFacturaId(id)) {
+		if (!dto.getTipo().equals(factura.getTipo())
+				&& (ventaItemRepository.existsByFacturaId(id) || remitoItemRepository.existsByFacturaId(id))) {
 			throw new BadRequestException(
 					"No se puede cambiar el tipo: ya tiene libros asignados, que solo aplican a consignacion");
 		}
@@ -138,7 +146,7 @@ public class FacturaService {
 	@Transactional
 	public void delete(Integer id) {
 		Factura factura = findById(id);
-		if (ventaItemRepository.existsByFacturaId(id)) {
+		if (ventaItemRepository.existsByFacturaId(id) || remitoItemRepository.existsByFacturaId(id)) {
 			throw new BadRequestException("No se puede borrar una factura con libros ya asignados");
 		}
 		if (factura.isPagada()) {
@@ -209,23 +217,40 @@ public class FacturaService {
 		return factura;
 	}
 
-	/** Lo vendido de una cuenta de proveedor que todavia no se asigno a ninguna factura. */
+	/**
+	 * Lo vendido de una cuenta de proveedor que todavia no se asigno a ninguna factura: de
+	 * mostrador (VentaItem) y vendido en consignacion por un comercio (RemitoItem de un remito
+	 * VENTA_CONSIGNACION), mezclados y ordenados por fecha.
+	 */
 	@Transactional(readOnly = true)
 	public List<PendienteFacturarDTO> pendientesDeFacturar(Integer cuentaProveedorId) {
-		List<VentaItem> items = ventaItemRepository.pendientesDeFacturar(cuentaProveedorId);
 		List<PendienteFacturarDTO> resultado = new ArrayList<>();
-		for (VentaItem item : items) {
-			resultado.add(new PendienteFacturarDTO(item.getId(), item.getVenta().getFecha(), item.getLibro(),
-					item.getIsbn(), item.getCantidad(), item.getPrecio(), item.getMargenPct(),
-					item.getMontoAFacturar()));
+		for (VentaItem item : ventaItemRepository.pendientesDeFacturar(cuentaProveedorId)) {
+			resultado.add(new PendienteFacturarDTO(PendienteFacturarDTO.ORIGEN_VENTA, item.getId(), null,
+					item.getVenta().getFecha(), item.getLibro(), item.getIsbn(), item.getCantidad(), item.getPrecio(),
+					item.getMargenPct(), item.getMontoAFacturar()));
 		}
+		for (RemitoItem item : remitoItemRepository.pendientesDeFacturar(cuentaProveedorId)) {
+			resultado.add(new PendienteFacturarDTO(PendienteFacturarDTO.ORIGEN_CONSIGNACION, item.getRi_remito_item_k(),
+					item.getRi_remito_re().getRe_comercio_cm().getDescripcion(), fechaVentaDe(item),
+					item.getRi_nombre_libro(), item.getRi_isbn(), item.getRi_cantidad(), item.getPrecioVigente(),
+					item.getMargenPct(), item.getMontoAFacturar()));
+		}
+		resultado.sort(Comparator.comparing(PendienteFacturarDTO::getFechaVenta));
 		return resultado;
 	}
 
+	/** Remito.re_fecha es Date, a diferencia de Venta.fecha que ya es LocalDateTime. */
+	private LocalDateTime fechaVentaDe(RemitoItem item) {
+		Date fecha = item.getRi_remito_re().getRe_fecha();
+		return fecha == null ? null : LocalDateTime.ofInstant(fecha.toInstant(), ZoneId.systemDefault());
+	}
+
 	/**
-	 * Marca items vendidos como cubiertos por una factura que ya llego. Permite corregir el
-	 * margen de cada item en el mismo paso: es justo cuando llega la factura real que se sabe el
-	 * porcentaje exacto, que puede no coincidir con el estimado de la cuenta de proveedor.
+	 * Marca items vendidos (de mostrador o vendidos en consignacion por un comercio) como
+	 * cubiertos por una factura que ya llego. Permite corregir el margen de cada item en el mismo
+	 * paso: es justo cuando llega la factura real que se sabe el porcentaje exacto, que puede no
+	 * coincidir con el estimado de la cuenta de proveedor.
 	 *
 	 * Nunca borra nada: el item sigue existiendo, solo deja de estar pendiente.
 	 */
@@ -242,37 +267,72 @@ public class FacturaService {
 			throw new BadRequestException("No hay items para asignar");
 		}
 
-		List<Integer> ids = pedido.getItems().stream()
-				.map(AsignarFacturaDTO.ItemAsignado::getVentaItemId)
-				.collect(Collectors.toList());
-		List<VentaItem> items = ventaItemRepository.findByIdIn(ids);
-		if (items.size() != ids.size()) {
-			throw new ResourceNotFoundException("VentaItem", "id", ids);
-		}
-
-		Map<Integer, Double> margenesCorregidos = new HashMap<>();
+		Map<Integer, Double> margenesVenta = new HashMap<>();
+		Map<Integer, Double> margenesConsignacion = new HashMap<>();
+		List<Integer> idsVenta = new ArrayList<>();
+		List<Integer> idsConsignacion = new ArrayList<>();
 		for (AsignarFacturaDTO.ItemAsignado item : pedido.getItems()) {
-			if (item.getMargenPct() != null) {
-				margenesCorregidos.put(item.getVentaItemId(), item.getMargenPct());
+			if (PendienteFacturarDTO.ORIGEN_CONSIGNACION.equals(item.getOrigen())) {
+				idsConsignacion.add(item.getItemId());
+				if (item.getMargenPct() != null) {
+					margenesConsignacion.put(item.getItemId(), item.getMargenPct());
+				}
+			} else {
+				idsVenta.add(item.getItemId());
+				if (item.getMargenPct() != null) {
+					margenesVenta.put(item.getItemId(), item.getMargenPct());
+				}
 			}
 		}
 
-		for (VentaItem item : items) {
-			if (item.getFactura() != null) {
-				throw new BadRequestException("El item '" + item.getId() + "' ya esta asignado a una factura");
+		int asignados = 0;
+		if (!idsVenta.isEmpty()) {
+			List<VentaItem> items = ventaItemRepository.findByIdIn(idsVenta);
+			if (items.size() != idsVenta.size()) {
+				throw new ResourceNotFoundException("VentaItem", "id", idsVenta);
 			}
-			if (item.getCuentaProveedor() == null
-					|| !item.getCuentaProveedor().getId().equals(factura.getCuentaProveedor().getId())) {
-				throw new BadRequestException("El item '" + item.getId()
-						+ "' no corresponde a la cuenta de proveedor de esta factura");
+			for (VentaItem item : items) {
+				if (item.getFactura() != null) {
+					throw new BadRequestException("El item '" + item.getId() + "' ya esta asignado a una factura");
+				}
+				if (item.getCuentaProveedor() == null
+						|| !item.getCuentaProveedor().getId().equals(factura.getCuentaProveedor().getId())) {
+					throw new BadRequestException("El item '" + item.getId()
+							+ "' no corresponde a la cuenta de proveedor de esta factura");
+				}
+				if (margenesVenta.containsKey(item.getId())) {
+					item.setMargenPct(margenesVenta.get(item.getId()));
+				}
+				item.setFactura(factura);
 			}
-			if (margenesCorregidos.containsKey(item.getId())) {
-				item.setMargenPct(margenesCorregidos.get(item.getId()));
-			}
-			item.setFactura(factura);
+			ventaItemRepository.saveAll(items);
+			asignados += items.size();
 		}
-		ventaItemRepository.saveAll(items);
-		logger.info("Factura '{}' asignada a {} items", facturaId, items.size());
+
+		if (!idsConsignacion.isEmpty()) {
+			List<RemitoItem> items = remitoItemRepository.buscarPorId(idsConsignacion);
+			if (items.size() != idsConsignacion.size()) {
+				throw new ResourceNotFoundException("RemitoItem", "id", idsConsignacion);
+			}
+			for (RemitoItem item : items) {
+				if (item.getFactura() != null) {
+					throw new BadRequestException("El item '" + item.getRi_remito_item_k() + "' ya esta asignado a una factura");
+				}
+				if (item.getCuentaProveedor() == null
+						|| !item.getCuentaProveedor().getId().equals(factura.getCuentaProveedor().getId())) {
+					throw new BadRequestException("El item '" + item.getRi_remito_item_k()
+							+ "' no corresponde a la cuenta de proveedor de esta factura");
+				}
+				if (margenesConsignacion.containsKey(item.getRi_remito_item_k())) {
+					item.setMargenPct(margenesConsignacion.get(item.getRi_remito_item_k()));
+				}
+				item.setFactura(factura);
+			}
+			remitoItemRepository.saveAll(items);
+			asignados += items.size();
+		}
+
+		logger.info("Factura '{}' asignada a {} items", facturaId, asignados);
 	}
 
 	/**
