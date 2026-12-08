@@ -290,33 +290,41 @@ public class CajaControllerTest {
 	/** El detalle lista uno por uno los movimientos que el resumen agrupa. */
 	@Test
 	void elDetalleListaLaVentaElCobroDeConsignacionYLoManual() throws Exception {
-		mockMvc.perform(post("/ventas")
+		String v = mockMvc.perform(post("/ventas")
 				.header("Authorization", "Bearer " + token)
 				.contentType(MediaType.APPLICATION_JSON)
 				.content("{\"medioPago\":\"EFECTIVO\",\"items\":[{\"isbn\":\"1\",\"libro\":\"Libro\","
 						+ "\"cantidad\":1,\"precio\":1000.0}]}"))
-				.andExpect(status().isCreated());
+				.andExpect(status().isCreated())
+				.andReturn().getResponse().getContentAsString();
+		int ventaId = ((Number) JsonPath.read(v, "$.id")).intValue();
 
-		mockMvc.perform(post("/remitos/consignacion/liquidar")
+		String liquidacion = mockMvc.perform(post("/remitos/consignacion/liquidar")
 				.header("Authorization", "Bearer " + token)
 				.contentType(MediaType.APPLICATION_JSON)
 				.content("{\"comercioId\":1,\"registrarPago\":true,\"medioPago\":\"TRANSFERENCIA_MERCADOPAGO\","
 						+ "\"lineas\":[{\"isbn\":\"978-1234567890\",\"nombreLibro\":\"El Principito\","
 						+ "\"precio\":1000.0,\"cantidadVendida\":2,\"cantidadDevuelta\":0}]}"))
-				.andExpect(status().isCreated());
+				.andExpect(status().isCreated())
+				.andReturn().getResponse().getContentAsString();
+		int remitoVentaId = ((Number) JsonPath.read(liquidacion, "$.remitoVentaId")).intValue();
 
 		String hoy = LocalDate.now().toString();
-		mockMvc.perform(post("/movimientossocio")
+		String ms = mockMvc.perform(post("/movimientossocio")
 				.header("Authorization", "Bearer " + token)
 				.contentType(MediaType.APPLICATION_JSON)
 				.content("{\"fecha\":\"" + hoy + "\",\"socio\":\"SERGIO\",\"tipo\":\"RETIRO\","
 						+ "\"monto\":300.0,\"medioPago\":\"EFECTIVO\",\"detalle\":\"test\"}"))
-				.andExpect(status().isCreated());
-		mockMvc.perform(post("/caja")
+				.andExpect(status().isCreated())
+				.andReturn().getResponse().getContentAsString();
+		int movimientoSocioId = ((Number) JsonPath.read(ms, "$.id")).intValue();
+		String mc = mockMvc.perform(post("/caja")
 				.header("Authorization", "Bearer " + token)
 				.contentType(MediaType.APPLICATION_JSON)
 				.content(movimiento(hoy, "EFECTIVO", "INGRESO", 500.0)))
-				.andExpect(status().isCreated());
+				.andExpect(status().isCreated())
+				.andReturn().getResponse().getContentAsString();
+		int movimientoCajaId = ((Number) JsonPath.read(mc, "$.id")).intValue();
 
 		mockMvc.perform(get("/caja/detalle")
 				.header("Authorization", "Bearer " + token)
@@ -325,13 +333,17 @@ public class CajaControllerTest {
 				.andExpect(jsonPath("$.length()").value(4))
 				.andExpect(jsonPath("$[?(@.origen == 'VENTA')].monto").value(1000.0))
 				.andExpect(jsonPath("$[?(@.origen == 'VENTA')].medioPago").value("EFECTIVO"))
+				.andExpect(jsonPath("$[?(@.origen == 'VENTA')].origenId").value(ventaId))
 				.andExpect(jsonPath("$[?(@.origen == 'CONSIGNACION')].monto").value(1600.0))
 				.andExpect(jsonPath("$[?(@.origen == 'CONSIGNACION')].descripcion")
 						.value("Cobro consignacion - Hotel Costa Azul"))
+				.andExpect(jsonPath("$[?(@.origen == 'CONSIGNACION')].origenId").value(remitoVentaId))
 				.andExpect(jsonPath("$[?(@.origen == 'SOCIO')].monto").value(-300.0))
 				.andExpect(jsonPath("$[?(@.origen == 'SOCIO')].descripcion").value("Retiro - SERGIO"))
+				.andExpect(jsonPath("$[?(@.origen == 'SOCIO')].origenId").value(movimientoSocioId))
 				.andExpect(jsonPath("$[?(@.origen == 'MANUAL')].monto").value(500.0))
-				.andExpect(jsonPath("$[?(@.origen == 'MANUAL')].descripcion").value("test"));
+				.andExpect(jsonPath("$[?(@.origen == 'MANUAL')].descripcion").value("test"))
+				.andExpect(jsonPath("$[?(@.origen == 'MANUAL')].origenId").value(movimientoCajaId));
 	}
 
 	/** Pagar una factura tiene que verse en el detalle igual que cualquier otra salida de caja. */
@@ -358,7 +370,8 @@ public class CajaControllerTest {
 				.andExpect(jsonPath("$[?(@.origen == 'FACTURA')].monto").value(-250.0))
 				.andExpect(jsonPath("$[?(@.origen == 'FACTURA')].medioPago").value("TARJETA_DEBITO"))
 				.andExpect(jsonPath("$[?(@.origen == 'FACTURA')].descripcion")
-						.value("Pago factura FC-CAJA-2 - Distribuidora test"));
+						.value("Pago factura FC-CAJA-2 - Distribuidora test"))
+				.andExpect(jsonPath("$[?(@.origen == 'FACTURA')].origenId").value(facturaId));
 	}
 
 	@Test

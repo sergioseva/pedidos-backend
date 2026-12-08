@@ -178,23 +178,26 @@ public class CajaService {
 		List<DetalleCajaDTO> resultado = new ArrayList<>();
 		for (Venta venta : ventaRepository.buscarEnRango(periodo.desdeVenta, periodo.hastaVenta)) {
 			resultado.add(new DetalleCajaDTO(DetalleCajaDTO.ORIGEN_VENTA, aFechaHora(venta.getFecha()),
-					venta.getMedioPago(), "Venta #" + venta.getId(), nz(venta.getTotal())));
+					venta.getMedioPago(), "Venta #" + venta.getId(), nz(venta.getTotal()), venta.getId()));
 		}
 		for (Recibo recibo : reciboRepository.buscarPorTipo(Remito.TIPO_VENTA_CONSIGNACION,
 				periodo.desdeRecibo, periodo.hastaRecibo)) {
 			String comercio = recibo.getRc_remito_re().getRe_comercio_cm().getDescripcion();
 			resultado.add(new DetalleCajaDTO(DetalleCajaDTO.ORIGEN_CONSIGNACION, recibo.getRc_fecha(),
-					recibo.getRc_medio_pago(), "Cobro consignacion - " + comercio, nz(recibo.getRc_monto())));
+					recibo.getRc_medio_pago(), "Cobro consignacion - " + comercio, nz(recibo.getRc_monto()),
+					recibo.getRc_remito_re().getRe_remito_k()));
 		}
 		for (MovimientoSocio movimiento : movimientoSocioRepository.buscarDeCajaEnRango(
 				periodo.desdeManual, periodo.hastaManual)) {
 			String accion = MovimientoSocio.TIPO_RETIRO.equals(movimiento.getTipo()) ? "Retiro" : "Aporte";
 			resultado.add(new DetalleCajaDTO(DetalleCajaDTO.ORIGEN_SOCIO, movimiento.getFecha(),
-					movimiento.getMedioPago(), accion + " - " + movimiento.getSocio(), nz(movimiento.getMonto())));
+					movimiento.getMedioPago(), accion + " - " + movimiento.getSocio(), nz(movimiento.getMonto()),
+					movimiento.getId()));
 		}
 		for (MovimientoCaja movimiento : repository.buscar(periodo.desdeManual, periodo.hastaManual, null)) {
 			resultado.add(new DetalleCajaDTO(DetalleCajaDTO.ORIGEN_MANUAL, movimiento.getFecha(),
-					movimiento.getMedioPago(), movimiento.getDetalle(), nz(movimiento.getMonto())));
+					movimiento.getMedioPago(), movimiento.getDetalle(), nz(movimiento.getMonto()),
+					movimiento.getId()));
 		}
 		for (Factura factura : facturaRepository.buscarPagadasEnRango(periodo.desdeManual, periodo.hastaManual)) {
 			// cuentaProveedor puede ser null en una factura de COMPRA cargada antes de esta
@@ -203,7 +206,7 @@ public class CajaService {
 					? factura.getCuentaProveedor().getDistribuidora().getDescripcion() : "";
 			resultado.add(new DetalleCajaDTO(DetalleCajaDTO.ORIGEN_FACTURA, factura.getFechaPago(),
 					factura.getMedioPago(), "Pago factura " + factura.getNumero() + " - " + destinatario,
-					-nz(factura.getMonto())));
+					-nz(factura.getMonto()), factura.getId()));
 		}
 		resultado.sort((a, b) -> b.getFecha().compareTo(a.getFecha()));
 		return resultado;

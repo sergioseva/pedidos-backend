@@ -236,6 +236,30 @@ public class VentaControllerTest {
 				.andExpect(status().is4xxClientError());
 	}
 
+	/**
+	 * Caja (ADMIN y CONTABLE) ya muestra el resumen de cada venta; abrir el detalle completo desde
+	 * ahi es la misma informacion con mas renglones, asi que CONTABLE tambien puede verlo. Un
+	 * vendedor sin ninguno de los dos roles sigue sin poder.
+	 */
+	@Test
+	void unAdminYUnContableSiPuedenVerElDetalleDeUnaVenta() throws Exception {
+		mockMvc.perform(get("/ventas/1")
+				.header("Authorization", "Bearer " + adminToken))
+				.andExpect(status().isOk())
+				.andExpect(jsonPath("$.id").value(1));
+		mockMvc.perform(get("/ventas/1")
+				.header("Authorization", "Bearer " + tokenFor("contador")))
+				.andExpect(status().isOk())
+				.andExpect(jsonPath("$.id").value(1));
+	}
+
+	@Test
+	void unVendedorNoPuedeVerElDetalleDeUnaVenta() throws Exception {
+		mockMvc.perform(get("/ventas/1")
+				.header("Authorization", "Bearer " + vendedorToken))
+				.andExpect(status().is4xxClientError());
+	}
+
 	// --- statistics ------------------------------------------------------------------------
 
 	/**

@@ -48,8 +48,9 @@ public class VentaController {
 		return ResponseEntity.status(HttpStatus.CREATED).body(service.createVenta(venta));
 	}
 
+	/** Tambien CONTABLE: Caja ya le muestra el resumen de la venta, este es solo el detalle completo. */
 	@GetMapping(value = "/ventas/{id}")
-	@PreAuthorize("hasRole('ADMIN')")
+	@PreAuthorize("hasAnyRole('ADMIN', 'CONTABLE')")
 	public ResponseEntity<Venta> findById(@PathVariable Integer id) {
 		return ResponseEntity.ok(service.findById(id));
 	}
