@@ -3,6 +3,7 @@ package com.librosmario.pedidos.controller;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.delete;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.put;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
@@ -283,6 +284,115 @@ public class CajaControllerTest {
 				.andExpect(status().isOk())
 				.andExpect(jsonPath("$[?(@.medioPago == 'EFECTIVO')].facturas").value(-400.0))
 				.andExpect(jsonPath("$[?(@.medioPago == 'EFECTIVO')].total").value(-400.0));
+	}
+
+	private int crearGasto(String fecha, String medioPago, double monto) throws Exception {
+		String g = mockMvc.perform(post("/gastos")
+				.header("Authorization", "Bearer " + token)
+				.contentType(MediaType.APPLICATION_JSON)
+				.content("{\"fecha\":\"" + fecha + "\",\"categoria\":\"ALQUILER\",\"monto\":" + monto
+						+ ",\"detalle\":\"Local\",\"medioPago\":\"" + medioPago + "\"}"))
+				.andExpect(status().isCreated())
+				.andReturn().getResponse().getContentAsString();
+		return ((Number) JsonPath.read(g, "$.id")).intValue();
+	}
+
+	/** Un gasto resta del medio del que salio la plata, y de ningun otro. */
+	@Test
+	void elResumenRestaLosGastosPorMedio() throws Exception {
+		String hoy = LocalDate.now().toString();
+		crearGasto(hoy, "TRANSFERENCIA_MERCADOPAGO", 700.0);
+
+		mockMvc.perform(get("/caja/resumen")
+				.header("Authorization", "Bearer " + token)
+				.param("fechaDesde", hoy).param("fechaHasta", hoy))
+				.andExpect(status().isOk())
+				.andExpect(jsonPath("$[?(@.medioPago == 'TRANSFERENCIA_MERCADOPAGO')].gastos").value(-700.0))
+				.andExpect(jsonPath("$[?(@.medioPago == 'TRANSFERENCIA_MERCADOPAGO')].total").value(-700.0))
+				.andExpect(jsonPath("$[?(@.medioPago == 'EFECTIVO')].gastos").value(0.0));
+	}
+
+	/**
+	 * Pagar una factura de COMPRA genera un gasto de mercaderia, pero esa plata ya sale por la
+	 * columna de facturas: si el gasto se restara tambien, el pago contaria dos veces.
+	 */
+	@Test
+	void elGastoQueGeneraUnaFacturaNoSeRestaDosVeces() throws Exception {
+		String hoy = LocalDate.now().toString();
+		String f = mockMvc.perform(post("/facturas")
+				.header("Authorization", "Bearer " + token)
+				.contentType(MediaType.APPLICATION_JSON)
+				.content("{\"tipo\":\"COMPRA\",\"cuentaProveedorId\":1,\"numero\":\"FC-CAJA-3\","
+						+ "\"fecha\":\"" + hoy + "\",\"monto\":400.0}"))
+				.andReturn().getResponse().getContentAsString();
+		int facturaId = ((Number) JsonPath.read(f, "$.id")).intValue();
+		mockMvc.perform(post("/facturas/" + facturaId + "/pagar")
+				.header("Authorization", "Bearer " + token)
+				.param("fechaPago", hoy).param("medioPago", "EFECTIVO"))
+				.andExpect(status().isNoContent());
+
+		mockMvc.perform(get("/caja/resumen")
+				.header("Authorization", "Bearer " + token)
+				.param("fechaDesde", hoy).param("fechaHasta", hoy))
+				.andExpect(jsonPath("$[?(@.medioPago == 'EFECTIVO')].gastos").value(0.0))
+				.andExpect(jsonPath("$[?(@.medioPago == 'EFECTIVO')].total").value(-400.0));
+		mockMvc.perform(get("/caja/detalle")
+				.header("Authorization", "Bearer " + token)
+				.param("fechaDesde", hoy).param("fechaHasta", hoy))
+				.andExpect(jsonPath("$.length()").value(1))
+				.andExpect(jsonPath("$[0].origen").value("FACTURA"));
+
+		// Y editar ese gasto (por ejemplo, el detalle) no le pide medio ni le deja poner uno.
+		String gastos = mockMvc.perform(get("/gastos")
+				.header("Authorization", "Bearer " + token)
+				.param("fechaDesde", hoy).param("fechaHasta", hoy))
+				.andReturn().getResponse().getContentAsString();
+		int gastoId = ((Number) JsonPath.read(gastos, "$[0].id")).intValue();
+		mockMvc.perform(put("/gastos/" + gastoId)
+				.header("Authorization", "Bearer " + token)
+				.contentType(MediaType.APPLICATION_JSON)
+				.content("{\"fecha\":\"" + hoy + "\",\"categoria\":\"MERCADERIA\",\"monto\":400.0,"
+						+ "\"detalle\":\"otro\",\"medioPago\":\"EFECTIVO\"}"))
+				.andExpect(status().isOk())
+				.andExpect(jsonPath("$.medioPago").doesNotExist())
+				.andExpect(jsonPath("$.facturaId").value(facturaId));
+		mockMvc.perform(get("/caja/resumen")
+				.header("Authorization", "Bearer " + token)
+				.param("fechaDesde", hoy).param("fechaHasta", hoy))
+				.andExpect(jsonPath("$[?(@.medioPago == 'EFECTIVO')].total").value(-400.0));
+	}
+
+	/** El detalle lista el gasto con su medio, en negativo, y con el id para abrirlo. */
+	@Test
+	void elDetalleListaElGasto() throws Exception {
+		String hoy = LocalDate.now().toString();
+		int gastoId = crearGasto(hoy, "TRANSFERENCIA_BBVA", 900.0);
+
+		mockMvc.perform(get("/caja/detalle")
+				.header("Authorization", "Bearer " + token)
+				.param("fechaDesde", hoy).param("fechaHasta", hoy))
+				.andExpect(status().isOk())
+				.andExpect(jsonPath("$[?(@.origen == 'GASTO')].monto").value(-900.0))
+				.andExpect(jsonPath("$[?(@.origen == 'GASTO')].medioPago").value("TRANSFERENCIA_BBVA"))
+				.andExpect(jsonPath("$[?(@.origen == 'GASTO')].descripcion").value("Gasto alquiler - Local"))
+				.andExpect(jsonPath("$[?(@.origen == 'GASTO')].origenId").value(gastoId));
+	}
+
+	/**
+	 * Un gasto viejo sin medio (los de data.sql, como los anteriores a V26) aparece en el detalle
+	 * sin medio, para que la pantalla avise, pero no resta de ninguna cuenta en el resumen.
+	 */
+	@Test
+	void unGastoSinMedioApareceEnElDetallePeroNoEnElResumen() throws Exception {
+		mockMvc.perform(get("/caja/detalle")
+				.header("Authorization", "Bearer " + token)
+				.param("fechaDesde", "2025-12-08").param("fechaHasta", "2025-12-08"))
+				.andExpect(jsonPath("$[?(@.origen == 'GASTO')].monto").value(-192400.0))
+				.andExpect(jsonPath("$[?(@.origen == 'GASTO')].medioPago").value(org.hamcrest.Matchers.contains((Object) null)));
+		mockMvc.perform(get("/caja/resumen")
+				.header("Authorization", "Bearer " + token)
+				.param("fechaDesde", "2025-12-08").param("fechaHasta", "2025-12-08"))
+				.andExpect(jsonPath("$[*].gastos", org.hamcrest.Matchers.everyItem(org.hamcrest.Matchers.is(0.0))));
 	}
 
 	// --- detalle ---------------------------------------------------------------------------

@@ -11,6 +11,7 @@ import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Service;
 
 import com.librosmario.pedidos.entity.Gasto;
+import com.librosmario.pedidos.entity.MedioPago;
 import com.librosmario.pedidos.exception.BadRequestException;
 import com.librosmario.pedidos.exception.ResourceNotFoundException;
 import com.librosmario.pedidos.repository.GastoRepository;
@@ -46,20 +47,28 @@ public class GastoService {
 				.orElseThrow(() -> new ResourceNotFoundException("Gasto", "id", id));
 	}
 
+	/**
+	 * Todo gasto que entra por aca es manual: un facturaId que venga en el cuerpo se descarta,
+	 * porque es lo que lo sacaria de Caja (solo FacturaService.marcarPagada lo pone).
+	 */
 	public Gasto create(Gasto gasto) {
-		validar(gasto);
+		gasto.setFacturaId(null);
+		validar(gasto, false);
 		return repository.save(gasto);
 	}
 
 	public Gasto update(Integer id, Gasto detalles) {
 		Gasto gasto = findById(id);
-		validar(detalles);
+		boolean deFactura = gasto.getFacturaId() != null;
+		validar(detalles, deFactura);
 
 		gasto.setFecha(detalles.getFecha());
 		gasto.setCategoria(detalles.getCategoria());
 		gasto.setMonto(detalles.getMonto());
 		gasto.setDetalle(detalles.getDetalle());
 		gasto.setRecurrente(detalles.isRecurrente());
+		// El gasto de una factura nunca toma medio propio: ya sale de Caja por la factura.
+		gasto.setMedioPago(deFactura ? null : detalles.getMedioPago());
 
 		return repository.save(gasto);
 	}
@@ -73,7 +82,7 @@ public class GastoService {
 	 * La categoria es un desplegable cerrado en la pantalla, no texto libre: validarla aca
 	 * atrapa un valor que llego mal formado antes de que ensucie los reportes por categoria.
 	 */
-	private void validar(Gasto gasto) {
+	private void validar(Gasto gasto, boolean deFactura) {
 		if (gasto.getFecha() == null) {
 			throw new BadRequestException("Falta la fecha del gasto");
 		}
@@ -82,6 +91,13 @@ public class GastoService {
 		}
 		if (gasto.getCategoria() == null || !Gasto.CATEGORIAS.contains(gasto.getCategoria())) {
 			throw new BadRequestException("Categoria invalida: " + gasto.getCategoria());
+		}
+		// Sin medio el gasto no descuenta de ninguna cuenta en Caja: por eso es obligatorio, salvo
+		// en el de una factura, que ya sale de Caja con el medio con que se pago la factura.
+		if (!deFactura && (gasto.getMedioPago() == null || !MedioPago.VALORES.contains(gasto.getMedioPago()))) {
+			throw new BadRequestException(gasto.getMedioPago() == null
+					? "Falta el medio de pago del gasto (de donde salio la plata)"
+					: "Medio de pago invalido: " + gasto.getMedioPago());
 		}
 	}
 }

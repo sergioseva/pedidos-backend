@@ -29,4 +29,23 @@ public interface GastoRepository extends JpaRepository<Gasto, Integer> {
 			+ "   AND (:categoria IS NULL OR g.categoria = :categoria)"
 			+ " ORDER BY g.fecha DESC")
 	List<Gasto> buscar(@Param("desde") Date desde, @Param("hasta") Date hasta, @Param("categoria") String categoria);
+
+	/**
+	 * Lo gastado por un medio puntual, para el resumen de Caja. Los gastos de una factura quedan
+	 * afuera: ese pago ya se cuenta en la columna de facturas pagadas (ver Gasto.facturaId).
+	 */
+	@Query("SELECT coalesce(sum(g.monto), 0D) FROM Gasto g"
+			+ " WHERE g.medioPago = :medioPago AND g.facturaId IS NULL"
+			+ "   AND g.fecha >= :desde AND g.fecha <= :hasta")
+	Double totalPorMedio(@Param("medioPago") String medioPago, @Param("desde") Date desde, @Param("hasta") Date hasta);
+
+	/**
+	 * Los gastos cargados a mano del periodo, para el detalle de Caja: incluye los que no tienen
+	 * medio (anteriores a que se pidiera), para que la pantalla pueda avisar que no descuentan de
+	 * ninguna cuenta. Los de una factura no, por lo mismo que en {@link #totalPorMedio}.
+	 */
+	@Query("SELECT g FROM Gasto g"
+			+ " WHERE g.facturaId IS NULL AND g.fecha >= :desde AND g.fecha <= :hasta"
+			+ " ORDER BY g.fecha DESC")
+	List<Gasto> buscarManualesEnRango(@Param("desde") Date desde, @Param("hasta") Date hasta);
 }

@@ -4,7 +4,7 @@ import java.util.Date;
 
 /**
  * Una linea del detalle de Caja: que movimiento concreto -- venta de mostrador, cobro de
- * consignacion o movimiento manual -- aporto a los totales del resumen.
+ * consignacion, socio, movimiento manual, factura o gasto -- aporto a los totales del resumen.
  */
 public class DetalleCajaDTO {
 
@@ -13,6 +13,7 @@ public class DetalleCajaDTO {
 	public static final String ORIGEN_SOCIO = "SOCIO";
 	public static final String ORIGEN_MANUAL = "MANUAL";
 	public static final String ORIGEN_FACTURA = "FACTURA";
+	public static final String ORIGEN_GASTO = "GASTO";
 
 	private final String origen;
 	private final Date fecha;
@@ -21,7 +22,7 @@ public class DetalleCajaDTO {
 	private final double monto;
 	/**
 	 * Id del documento de origen (Venta, el remito de venta de una consignacion, MovimientoSocio,
-	 * MovimientoCaja o Factura), para que la pantalla pueda abrir su detalle completo. Esta fila ya
+	 * MovimientoCaja, Factura o Gasto), para que la pantalla pueda abrir su detalle completo. Esta fila ya
 	 * resume lo esencial; esto es solo la llave para ir a buscar el resto.
 	 */
 	private final Integer origenId;

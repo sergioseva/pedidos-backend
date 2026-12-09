@@ -17,6 +17,7 @@ import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Service;
 
 import com.librosmario.pedidos.entity.Factura;
+import com.librosmario.pedidos.entity.Gasto;
 import com.librosmario.pedidos.entity.MedioPago;
 import com.librosmario.pedidos.entity.MovimientoCaja;
 import com.librosmario.pedidos.entity.MovimientoSocio;
@@ -29,6 +30,7 @@ import com.librosmario.pedidos.payload.DetalleCajaDTO;
 import com.librosmario.pedidos.payload.MovimientoCajaRequestDTO;
 import com.librosmario.pedidos.payload.ResumenCajaDTO;
 import com.librosmario.pedidos.repository.FacturaRepository;
+import com.librosmario.pedidos.repository.GastoRepository;
 import com.librosmario.pedidos.repository.MovimientoCajaRepository;
 import com.librosmario.pedidos.repository.MovimientoSocioRepository;
 import com.librosmario.pedidos.repository.ReciboRepository;
@@ -39,7 +41,8 @@ import com.librosmario.pedidos.repository.VentaRepository;
  * ventas de mostrador ya estan en el sistema y no se duplican aca -- su aporte a cada medio de
  * pago se calcula en el momento, igual que el resto de los totales derivados de este sistema
  * (saldo de consignacion, resultado del mes). Esta tabla es solo lo que no sale de otra parte:
- * depositos, retiros para el banco, ajustes.
+ * depositos, retiros para el banco, ajustes. Los gastos tampoco se cargan aca: cada uno dice de
+ * que medio salio y se resta solo.
  */
 @Service
 public class CajaService {
@@ -60,6 +63,9 @@ public class CajaService {
 
 	@Autowired
 	FacturaRepository facturaRepository;
+
+	@Autowired
+	GastoRepository gastoRepository;
 
 	public List<MovimientoCaja> buscar(String fechaDesde, String fechaHasta, String medioPago) {
 		SimpleDateFormat sdf = new SimpleDateFormat("yyyy-MM-dd");
@@ -141,7 +147,7 @@ public class CajaService {
 	/**
 	 * Lo que entro y lo que salio por cada medio de pago en el periodo: ventas de mostrador
 	 * (calculadas, nunca guardadas), cobros de comercios en consignacion (idem), retiros/aportes
-	 * de socios, lo cargado a mano, y facturas pagadas. fechaDesde y fechaHasta son obligatorios
+	 * de socios, lo cargado a mano, facturas pagadas y gastos. fechaDesde y fechaHasta son obligatorios
 	 * aca -- a diferencia de {@link #buscar}, que sin rango trae todo lo cargado -- porque un
 	 * resumen sin periodo no significa nada.
 	 */
@@ -159,10 +165,14 @@ public class CajaService {
 			// Negativo a proposito: pagar una factura es plata que sale, sea de consignacion o de
 			// compra en firme -- esta columna no distingue tipo, a diferencia de ResultadoMensual
 			// y CierreCaja, que ya la cuentan cada uno por su lado (margen al vender / Gasto al pagar).
-			double facturas = -redondear(nz(facturaRepository.totalPagadoPorMedio(medio, periodo.desdeManual,
+			double facturas = redondear(-nz(facturaRepository.totalPagadoPorMedio(medio, periodo.desdeManual,
 					periodo.hastaManual)));
-			resultado.add(new ResumenCajaDTO(medio, ventas, consignacion, socios, manual, facturas,
-					redondear(ventas + consignacion + socios + manual + facturas)));
+			// Negativo igual que facturas. ga_fecha es DATETIME, asi que va con los limites de dia
+			// completo del recibo y no con los de mc_fecha.
+			double gastos = redondear(-nz(gastoRepository.totalPorMedio(medio, periodo.desdeRecibo,
+					periodo.hastaRecibo)));
+			resultado.add(new ResumenCajaDTO(medio, ventas, consignacion, socios, manual, facturas, gastos,
+					redondear(ventas + consignacion + socios + manual + facturas + gastos)));
 		}
 		return resultado;
 	}
@@ -207,6 +217,14 @@ public class CajaService {
 			resultado.add(new DetalleCajaDTO(DetalleCajaDTO.ORIGEN_FACTURA, factura.getFechaPago(),
 					factura.getMedioPago(), "Pago factura " + factura.getNumero() + " - " + destinatario,
 					-nz(factura.getMonto()), factura.getId()));
+		}
+		// medioPago null en los gastos anteriores a V26: van igual, para que la pantalla avise que
+		// esos no descuentan de ninguna cuenta (el resumen no los suma en ningun medio).
+		for (Gasto gasto : gastoRepository.buscarManualesEnRango(periodo.desdeRecibo, periodo.hastaRecibo)) {
+			String descripcion = "Gasto " + gasto.getCategoria().toLowerCase()
+					+ (gasto.getDetalle() != null && !gasto.getDetalle().isBlank() ? " - " + gasto.getDetalle() : "");
+			resultado.add(new DetalleCajaDTO(DetalleCajaDTO.ORIGEN_GASTO, gasto.getFecha(),
+					gasto.getMedioPago(), descripcion, -nz(gasto.getMonto()), gasto.getId()));
 		}
 		resultado.sort((a, b) -> b.getFecha().compareTo(a.getFecha()));
 		return resultado;

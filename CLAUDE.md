@@ -176,6 +176,12 @@ Spring Batch imports semicolon-delimited CSV files from Luongo distributor. Two 
 
 Triggered via `POST /catalogos/import` multipart file upload. File upload path configured via `pedidos.luongo.path`. Chunk size: 100, skip limit: 100. `JobCompletionNotificationListener` tracks import statistics in `bt_batchstatistics` table.
 
+### Gastos and Caja
+
+Every manually loaded `Gasto` requires `ga_medio_pago`, which is what subtracts it from that account in the Caja summary. Paying a COMPRA invoice also creates a `Gasto` (MERCADERIA), but that one carries `ga_factura_fa` and **no medio**: the payment already leaves Caja through the paid-invoices column, so Caja must exclude it or the same money is subtracted twice. Gastos predating V26 have neither and show in the Caja detail as "sin medio" without touching any account.
+
+`Gasto.fecha` is bound straight from JSON, so it uses `FechaLocalDeserializer`: Jackson's default reads `yyyy-MM-dd` as UTC midnight, which on this server (UTC-3) is the previous day.
+
 ### Remito drafts
 
 `BorradorRemito` (`br_borrador`, migration V8) holds a remito being loaded, one row per user and `tipo`, upserted by the autosave. The content is stored **opaque**, exactly as the screen sends it, so adding a field to the items does not force migrating half-loaded drafts.

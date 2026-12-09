@@ -195,6 +195,8 @@ public class FacturaService {
 			gasto.setCategoria(Gasto.CATEGORIA_MERCADERIA);
 			gasto.setMonto(factura.getMonto());
 			gasto.setDetalle("Factura " + factura.getNumero() + " - " + descripcionCuenta(factura.getCuentaProveedor()));
+			// Sin medio propio a proposito: el pago ya sale de Caja como factura pagada (ver Gasto.facturaId).
+			gasto.setFacturaId(factura.getId());
 			gastoRepository.save(gasto);
 		}
 		logger.info("Factura '{}' marcada como pagada", id);

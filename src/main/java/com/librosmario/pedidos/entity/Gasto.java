@@ -3,6 +3,9 @@ package com.librosmario.pedidos.entity;
 import java.util.Date;
 import java.util.Set;
 
+import com.fasterxml.jackson.databind.annotation.JsonDeserialize;
+import com.librosmario.pedidos.config.FechaLocalDeserializer;
+
 import jakarta.persistence.Column;
 import jakarta.persistence.Entity;
 import jakarta.persistence.GeneratedValue;
@@ -40,6 +43,7 @@ public class Gasto {
 	private Integer id;
 
 	@Column(name="ga_fecha")
+	@JsonDeserialize(using = FechaLocalDeserializer.class)
 	private Date fecha;
 
 	@Column(name="ga_categoria", length=20)
@@ -54,6 +58,24 @@ public class Gasto {
 	/** Gastos fijos que se repiten mes a mes (alquiler, sueldos): solo informativo por ahora. */
 	@Column(name="ga_recurrente")
 	private boolean recurrente;
+
+	/**
+	 * De donde salio la plata (uno de {@link MedioPago#VALORES}): es lo que hace que el gasto
+	 * descuente de esa cuenta en el resumen de Caja. Obligatorio en todo gasto cargado a mano;
+	 * null solo en los gastos anteriores a V26, que no lo pedian, y en los que genera el pago de
+	 * una factura (ver {@link #facturaId}).
+	 */
+	@Column(name="ga_medio_pago", length=40)
+	private String medioPago;
+
+	/**
+	 * La factura de COMPRA cuyo pago genero este gasto, o null si se cargo a mano. Esa salida de
+	 * plata ya figura en Caja por la columna de facturas pagadas, con el medio de la factura; por
+	 * eso estos gastos nunca llevan medio propio y Caja los deja afuera -- contarlos de nuevo
+	 * restaria el mismo pago dos veces.
+	 */
+	@Column(name="ga_factura_fa")
+	private Integer facturaId;
 
 	public Integer getId() {
 		return id;
@@ -101,5 +123,21 @@ public class Gasto {
 
 	public void setRecurrente(boolean recurrente) {
 		this.recurrente = recurrente;
+	}
+
+	public String getMedioPago() {
+		return medioPago;
+	}
+
+	public void setMedioPago(String medioPago) {
+		this.medioPago = medioPago;
+	}
+
+	public Integer getFacturaId() {
+		return facturaId;
+	}
+
+	public void setFacturaId(Integer facturaId) {
+		this.facturaId = facturaId;
 	}
 }
