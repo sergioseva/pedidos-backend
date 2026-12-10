@@ -138,6 +138,42 @@ public class CierreCajaControllerTest {
 				.andExpect(jsonPath("$.saldoTeorico").value(-818749.35));
 	}
 
+	/**
+	 * Pagar una factura de COMPRA genera tambien un Gasto (MERCADERIA) por el mismo monto, y el
+	 * cierre lo resta por ese gasto: FacturaRepository.totalPagadoEnRango cuenta solo las de
+	 * CONSIGNACION a proposito. Si alguno de los dos lados cambia, el pago se resta dos veces (o
+	 * ninguna) sin que nada mas falle: el saldo teorico tiene que bajar exactamente una vez.
+	 */
+	@Test
+	void pagarUnaFacturaDeCompraRestaUnaSolaVez() throws Exception {
+		String hoy = java.time.LocalDate.now().toString();
+		String mes = java.time.YearMonth.now().toString();
+		double antes = saldoTeorico(mes);
+
+		String f = mockMvc.perform(post("/facturas")
+				.header("Authorization", "Bearer " + token)
+				.contentType(MediaType.APPLICATION_JSON)
+				.content("{\"tipo\":\"COMPRA\",\"cuentaProveedorId\":1,\"numero\":\"FC-CIERRE-1\","
+						+ "\"fecha\":\"" + hoy + "\",\"monto\":400.0}"))
+				.andExpect(status().isCreated())
+				.andReturn().getResponse().getContentAsString();
+		int facturaId = ((Number) com.jayway.jsonpath.JsonPath.read(f, "$.id")).intValue();
+		mockMvc.perform(post("/facturas/" + facturaId + "/pagar")
+				.header("Authorization", "Bearer " + token)
+				.param("fechaPago", hoy).param("medioPago", "EFECTIVO"))
+				.andExpect(status().isNoContent());
+
+		org.junit.jupiter.api.Assertions.assertEquals(antes - 400.0, saldoTeorico(mes), 0.001);
+	}
+
+	private double saldoTeorico(String mes) throws Exception {
+		String resp = mockMvc.perform(get("/cierrecaja")
+				.header("Authorization", "Bearer " + token).param("mes", mes))
+				.andExpect(status().isOk())
+				.andReturn().getResponse().getContentAsString();
+		return ((Number) com.jayway.jsonpath.JsonPath.read(resp, "$.saldoTeorico")).doubleValue();
+	}
+
 	@Test
 	void guardaLoContadoYCalculaLaDiferencia() throws Exception {
 		mockMvc.perform(post("/cierrecaja")
