@@ -74,6 +74,11 @@ public interface VentaRepository extends JpaRepository<Venta, Integer>, JpaSpeci
 
 	boolean existsByPedidoId(Integer pedidoId);
 
+	/** Lo cobrado con ventas sin medio de pago (anteriores a que se pidiera): no cae en ninguna cuenta. */
+	@Query("SELECT coalesce(sum(v.total - coalesce(v.senia, 0D)), 0D) FROM Venta v"
+			+ " WHERE v.medioPago IS NULL AND v.fecha >= :desde AND v.fecha <= :hasta")
+	Double totalSinMedio(@Param("desde") LocalDateTime desde, @Param("hasta") LocalDateTime hasta);
+
 	/** Las ventas del periodo, para el detalle de Caja: el resumen agrupa, esto lista una por una. */
 	@Query("SELECT v FROM Venta v WHERE v.fecha >= :desde AND v.fecha <= :hasta ORDER BY v.fecha DESC")
 	List<Venta> buscarEnRango(@Param("desde") LocalDateTime desde, @Param("hasta") LocalDateTime hasta);

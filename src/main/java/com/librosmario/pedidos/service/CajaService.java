@@ -259,8 +259,12 @@ public class CajaService {
 		Periodo periodo = new Periodo();
 		periodo.desdeVenta = primerDia.atStartOfDay();
 		periodo.hastaVenta = ultimoDia.atTime(LocalTime.MAX);
-		periodo.desdeManual = aFecha(primerDia);
-		periodo.hastaManual = aFecha(ultimoDia);
+		// Dia completo tambien para socios, cargas a mano y facturas: las columnas son DATETIME, y
+		// cortar en la medianoche del ultimo dia dejaba afuera lo que tuviera hora ese dia. Para un
+		// resumen suelto era un detalle; para encadenar saldos (SaldoCajaService) cada movimiento
+		// tiene que caer en exactamente un periodo, o se pierde de todos.
+		periodo.desdeManual = Date.from(primerDia.atStartOfDay(ZoneId.systemDefault()).toInstant());
+		periodo.hastaManual = Date.from(LocalDateTime.of(ultimoDia, LocalTime.MAX).atZone(ZoneId.systemDefault()).toInstant());
 		// rc_fecha es un timestamp (cuando se cobro de verdad), no una fecha sola como mc_fecha:
 		// el limite de arriba de dia tiene que llegar hasta el final del dia, no quedarse a medianoche.
 		periodo.desdeRecibo = Date.from(primerDia.atStartOfDay(ZoneId.systemDefault()).toInstant());

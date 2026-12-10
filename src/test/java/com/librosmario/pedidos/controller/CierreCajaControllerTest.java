@@ -128,14 +128,91 @@ public class CierreCajaControllerTest {
 
 	// --- Cierre de caja: por fecha de cobro/pago, nunca por fecha de liquidacion ---
 
+	/**
+	 * Sin un cierre anterior no hay de donde partir: vienen los movimientos del mes por cuenta,
+	 * pero ni saldo calculado ni diferencia. Antes se comparaba lo contado contra solo los
+	 * movimientos del mes, y eso daba "sobra" toda la plata que ya habia el dia 1.
+	 */
 	@Test
-	void sinNadaCargadoElCierreVieneVacioPeroConElCalculo() throws Exception {
+	void sinCierreAnteriorNoHaySaldoNiDiferencia() throws Exception {
 		mockMvc.perform(get("/cierrecaja")
 				.header("Authorization", "Bearer " + token).param("mes", "2025-12"))
 				.andExpect(status().isOk())
 				.andExpect(jsonPath("$.guardado").value(false))
 				.andExpect(jsonPath("$.efectivo").doesNotExist())
-				.andExpect(jsonPath("$.saldoTeorico").value(-818749.35));
+				.andExpect(jsonPath("$.cierreBase").doesNotExist())
+				.andExpect(jsonPath("$.saldoTeorico").doesNotExist())
+				.andExpect(jsonPath("$.diferencia").doesNotExist())
+				.andExpect(jsonPath("$.cuentas.length()").value(3))
+				.andExpect(jsonPath("$.cuentas[0].cuenta").value("EFECTIVO"))
+				.andExpect(jsonPath("$.cuentas[0].saldoInicial").doesNotExist());
+	}
+
+	/**
+	 * El caso que importa: si lo contado cuadra con lo calculado, la diferencia es cero, y el mes
+	 * siguiente arranca de lo que se conto (no de cero ni de lo calculado).
+	 */
+	@Test
+	void elSaldoArrancaDeLoContadoEnElCierreAnterior() throws Exception {
+		guardar("2025-11-01", 1000.0, 2000.0, 300.0, 50.0);
+
+		String dic = mockMvc.perform(get("/cierrecaja")
+				.header("Authorization", "Bearer " + token).param("mes", "2025-12"))
+				.andExpect(jsonPath("$.cierreBase").value("2025-11"))
+				.andExpect(jsonPath("$.cuentas[0].saldoInicial").value(1000.0))
+				.andExpect(jsonPath("$.cuentas[1].saldoInicial").value(2000.0))
+				.andExpect(jsonPath("$.cuentas[2].saldoInicial").value(300.0))
+				.andReturn().getResponse().getContentAsString();
+		double efectivo = numero(dic, "$.cuentas[0].saldoFinal");
+		double banco = numero(dic, "$.cuentas[1].saldoFinal");
+		double mp = numero(dic, "$.cuentas[2].saldoFinal");
+		org.junit.jupiter.api.Assertions.assertEquals(1000.0 + numero(dic, "$.cuentas[0].movimientos"), efectivo, 0.001);
+		org.junit.jupiter.api.Assertions.assertEquals(efectivo + banco + mp, numero(dic, "$.saldoTeorico"), 0.001);
+
+		// Cuenta exactamente lo calculado (y unos dolares, que no entran en la cuenta): cuadra.
+		guardar("2025-12-01", efectivo, banco, mp, 999.0)
+				.andExpect(jsonPath("$.diferencia").value(0.0))
+				.andExpect(jsonPath("$.cuentas[0].diferencia").value(0.0));
+
+		// Enero arranca de lo contado en diciembre.
+		mockMvc.perform(get("/cierrecaja")
+				.header("Authorization", "Bearer " + token).param("mes", "2026-01"))
+				.andExpect(jsonPath("$.cierreBase").value("2025-12"))
+				.andExpect(jsonPath("$.cuentas[0].saldoInicial").value(efectivo))
+				.andExpect(jsonPath("$.cuentas[1].saldoInicial").value(banco));
+
+		// Y si en diciembre se conto de menos en efectivo, la diferencia lo dice en esa cuenta.
+		guardar("2025-12-01", efectivo - 150.0, banco, mp, 0.0)
+				.andExpect(jsonPath("$.diferencia").value(-150.0))
+				.andExpect(jsonPath("$.cuentas[0].diferencia").value(-150.0))
+				.andExpect(jsonPath("$.cuentas[1].diferencia").value(0.0));
+	}
+
+	/** Sin cierre del mes justo anterior, parte del ultimo que haya y suma los meses del medio. */
+	@Test
+	void sinCierreDelMesAnteriorParteDelUltimoQueHaya() throws Exception {
+		guardar("2025-10-01", 500.0, 0.0, 0.0, 0.0);
+		String nov = mockMvc.perform(get("/cierrecaja")
+				.header("Authorization", "Bearer " + token).param("mes", "2025-11"))
+				.andReturn().getResponse().getContentAsString();
+		mockMvc.perform(get("/cierrecaja")
+				.header("Authorization", "Bearer " + token).param("mes", "2025-12"))
+				.andExpect(jsonPath("$.cierreBase").value("2025-10"))
+				.andExpect(jsonPath("$.cuentas[0].saldoInicial").value(numero(nov, "$.cuentas[0].saldoFinal")));
+	}
+
+	private org.springframework.test.web.servlet.ResultActions guardar(String mes, double efectivo, double banco,
+			double mp, double dolares) throws Exception {
+		return mockMvc.perform(post("/cierrecaja")
+				.header("Authorization", "Bearer " + token)
+				.contentType(MediaType.APPLICATION_JSON)
+				.content("{\"mes\":\"" + mes + "\",\"efectivo\":" + efectivo + ",\"banco\":" + banco
+						+ ",\"mercadopago\":" + mp + ",\"dolares\":" + dolares + "}"))
+				.andExpect(status().isOk());
+	}
+
+	private double numero(String json, String path) {
+		return ((Number) com.jayway.jsonpath.JsonPath.read(json, path)).doubleValue();
 	}
 
 	/**
@@ -148,6 +225,7 @@ public class CierreCajaControllerTest {
 	void pagarUnaFacturaDeCompraRestaUnaSolaVez() throws Exception {
 		String hoy = java.time.LocalDate.now().toString();
 		String mes = java.time.YearMonth.now().toString();
+		guardar(java.time.YearMonth.now().minusMonths(1) + "-01", 0.0, 0.0, 0.0, 0.0);
 		double antes = saldoTeorico(mes);
 
 		String f = mockMvc.perform(post("/facturas")
@@ -175,16 +253,17 @@ public class CierreCajaControllerTest {
 	}
 
 	@Test
-	void guardaLoContadoYCalculaLaDiferencia() throws Exception {
+	void guardaLoContadoSinContarLosDolares() throws Exception {
 		mockMvc.perform(post("/cierrecaja")
 				.header("Authorization", "Bearer " + token)
 				.contentType(MediaType.APPLICATION_JSON)
-				.content("{\"mes\":\"2025-12-01\",\"efectivo\":-700000.0,\"banco\":0.0,"
-						+ "\"mercadopago\":0.0,\"dolares\":0.0,\"observaciones\":\"cierre de prueba\"}"))
+				.content("{\"mes\":\"2025-12-01\",\"efectivo\":700.0,\"banco\":200.0,"
+						+ "\"mercadopago\":100.0,\"dolares\":5000.0,\"observaciones\":\"cierre de prueba\"}"))
 				.andExpect(status().isOk())
 				.andExpect(jsonPath("$.guardado").value(true))
-				.andExpect(jsonPath("$.totalContado").value(-700000.0))
-				.andExpect(jsonPath("$.diferencia").value(118749.35));
+				.andExpect(jsonPath("$.dolares").value(5000.0))
+				.andExpect(jsonPath("$.totalContado").value(1000.0))
+				.andExpect(jsonPath("$.cuentas[0].contado").value(700.0));
 	}
 
 	/** Guardar el mismo mes dos veces actualiza la fila existente, no crea una segunda. */

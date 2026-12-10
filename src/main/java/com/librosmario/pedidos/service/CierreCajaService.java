@@ -6,34 +6,30 @@ import java.time.LocalTime;
 import java.time.YearMonth;
 import java.time.ZoneId;
 import java.time.format.DateTimeParseException;
+import java.util.ArrayList;
 import java.util.Date;
+import java.util.List;
+import java.util.Map;
 
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
 import com.librosmario.pedidos.entity.CierreCaja;
-import com.librosmario.pedidos.entity.MovimientoSocio;
-import com.librosmario.pedidos.entity.Remito;
 import com.librosmario.pedidos.exception.BadRequestException;
 import com.librosmario.pedidos.payload.CierreCajaDTO;
 import com.librosmario.pedidos.payload.CierreCajaRequestDTO;
+import com.librosmario.pedidos.payload.SaldoCuentaDTO;
 import com.librosmario.pedidos.repository.CierreCajaRepository;
-import com.librosmario.pedidos.repository.FacturaRepository;
-import com.librosmario.pedidos.repository.GastoRepository;
-import com.librosmario.pedidos.repository.MovimientoSocioRepository;
-import com.librosmario.pedidos.repository.ReciboRepository;
-import com.librosmario.pedidos.repository.PedidoRepository;
-import com.librosmario.pedidos.repository.VentaRepository;
 
 /**
  * Cierre de caja mensual: lo unico que se guarda es lo que Natalia contó. Lo que el sistema
  * calcula que deberia haber (`saldoTeorico`) se recalcula siempre, nunca se persiste.
  *
- * A diferencia de ResultadoMensualService, esto usa `rc_fecha` (cuando se cobró o se pagó de
- * verdad) para los movimientos de consignación, no `re_fecha` (cuando se liquidó la cuenta): el
- * cierre de caja es plata real, no resultado contable, y una venta liquidada pero todavía impaga
- * no movió un peso de la caja.
+ * Lo calculado sale de SaldoCajaService: lo contado en el cierre anterior mas lo que se movio en
+ * cada cuenta durante el mes, con la misma cuenta que la pantalla Caja. Eso usa `rc_fecha` (cuando
+ * se cobro de verdad) para consignacion y la fecha de pago de las facturas: el cierre es plata
+ * real, no resultado contable (eso es ResultadoMensualService).
  */
 @Service
 public class CierreCajaService {
@@ -42,72 +38,45 @@ public class CierreCajaService {
 	CierreCajaRepository repository;
 
 	@Autowired
-	VentaRepository ventaRepository;
-
-	@Autowired
-	ReciboRepository reciboRepository;
-
-	@Autowired
-	GastoRepository gastoRepository;
-
-	@Autowired
-	MovimientoSocioRepository movimientoSocioRepository;
-
-	@Autowired
-	FacturaRepository facturaRepository;
-
-	@Autowired
-	PedidoRepository pedidoRepository;
+	SaldoCajaService saldoService;
 
 	public CierreCajaDTO obtener(String mes) {
 		YearMonth mesElegido = parsearMes(mes);
 		LocalDate primerDia = mesElegido.atDay(1);
 		LocalDate ultimoDia = mesElegido.atEndOfMonth();
-		Date desde = aFecha(primerDia);
-		Date hasta = aFechaFinDelDia(ultimoDia);
 
-		double saldoTeorico = calcularSaldoTeorico(primerDia, ultimoDia, desde, hasta);
+		CierreCaja existente = repository.findByMes(aFecha(primerDia)).orElse(null);
+		SaldoCajaService.SaldoInicial inicial = saldoService.saldoAlInicioDe(primerDia);
+		Map<String, Double> movimientos = saldoService.movimientos(primerDia, ultimoDia);
 
-		CierreCaja existente = repository.findByMes(desde).orElse(null);
+		List<SaldoCuentaDTO> cuentas = new ArrayList<>();
+		for (String cuenta : SaldoCajaService.CUENTAS) {
+			cuentas.add(new SaldoCuentaDTO(cuenta, inicial == null ? null : inicial.saldos.get(cuenta),
+					movimientos.get(cuenta), contado(existente, cuenta)));
+		}
+		double sinCuenta = saldoService.sinCuenta(primerDia, ultimoDia);
+		String base = inicial == null ? null : inicial.cierreBase;
+
 		if (existente == null) {
-			return new CierreCajaDTO(mesElegido.toString(), null, null, null, null, null, false, saldoTeorico);
+			return new CierreCajaDTO(mesElegido.toString(), null, null, null, null, null, false, base, cuentas, sinCuenta);
 		}
 		return new CierreCajaDTO(mesElegido.toString(), existente.getEfectivo(), existente.getBanco(),
-				existente.getMercadopago(), existente.getDolares(), existente.getObservaciones(), true, saldoTeorico);
+				existente.getMercadopago(), existente.getDolares(), existente.getObservaciones(), true, base, cuentas,
+				sinCuenta);
 	}
 
-	private double calcularSaldoTeorico(LocalDate primerDia, LocalDate ultimoDia, Date desde, Date hasta) {
-		// A diferencia de ResultadoMensualService, aca es el ticket completo (ve_total) y no solo
-		// lo de stock propio: lo que paga el cliente en el momento es plata real en la caja sin
-		// importar de que cuenta sea el libro. Lo que se le debe a la distribuidora es una salida
-		// de caja distinta y posterior, el dia que se paga la factura (pagadoProveedores).
-		// La seña de un pedido entra a la caja el dia del pedido, no el dia que se retira: por eso
-		// se suma por su cuenta y se le descuenta a la venta que lo retira (si no, contaria dos veces).
-		LocalDateTime inicio = primerDia.atStartOfDay();
-		LocalDateTime fin = ultimoDia.atTime(LocalTime.MAX);
-		double ventasMostrador = redondear(nz(ventaRepository.totalVendido(inicio, fin))
-				- nz(ventaRepository.totalSeniaDescontada(inicio, fin))
-				+ nz(pedidoRepository.totalSenias(inicio, fin)));
-
-		double cobradoComercios = redondear(nz(reciboRepository.totalCobradoPorTipo(
-				Remito.TIPO_VENTA_CONSIGNACION, desde, hasta)));
-
-		// Facturas de proveedor: importa cuando se pagaron de verdad (fa_fecha_pago), no cuando
-		// llegaron ni cuando se vendieron los libros que cubren -- es la misma plata-real-en-caja
-		// que ya aplica `rc_fecha` en cobradoComercios.
-		double pagadoProveedores = redondear(nz(facturaRepository.totalPagadoEnRango(desde, hasta)));
-
-		double gastos = redondear(gastoRepository.buscar(desde, hasta, null).stream()
-				.mapToDouble(g -> nz(g.getMonto())).sum());
-
-		// Ya viene con el signo puesto: un retiro resta, un aporte suma. Compensacion y pago por
-		// cuenta de otro socio no mueven la caja del negocio (ver la nota de clase de
-		// MovimientoSocio), asi que se dejan afuera a proposito.
-		double ajusteSocios = redondear(movimientoSocioRepository.buscar(desde, hasta, null).stream()
-				.filter(m -> MovimientoSocio.TIPO_RETIRO.equals(m.getTipo()) || MovimientoSocio.TIPO_APORTE.equals(m.getTipo()))
-				.mapToDouble(m -> nz(m.getMonto())).sum());
-
-		return redondear(ventasMostrador + cobradoComercios - gastos + ajusteSocios - pagadoProveedores);
+	private Double contado(CierreCaja cierre, String cuenta) {
+		if (cierre == null) {
+			return null;
+		}
+		switch (cuenta) {
+			case SaldoCajaService.CUENTA_EFECTIVO:
+				return cierre.getEfectivo();
+			case SaldoCajaService.CUENTA_BANCO:
+				return cierre.getBanco();
+			default:
+				return cierre.getMercadopago();
+		}
 	}
 
 	@Transactional

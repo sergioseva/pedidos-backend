@@ -12,4 +12,7 @@ import com.librosmario.pedidos.entity.CierreCaja;
 public interface CierreCajaRepository extends JpaRepository<CierreCaja, Integer> {
 
 	Optional<CierreCaja> findByMes(Date mes);
+
+	/** El ultimo cierre guardado de un mes anterior al dado: de ahi arranca el saldo de cada cuenta. */
+	Optional<CierreCaja> findFirstByMesLessThanOrderByMesDesc(Date mes);
 }

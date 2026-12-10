@@ -525,4 +525,60 @@ public class CajaControllerTest {
 		mockMvc.perform(get("/caja").header("Authorization", "Bearer " + contadorToken))
 				.andExpect(status().isOk());
 	}
+
+	/**
+	 * El saldo de cada cuenta no depende del rango elegido: el saldo final de un periodo es el
+	 * inicial del dia siguiente, se mire el mes entero o partido en dos.
+	 */
+	@Test
+	void elSaldoNoDependeDelRangoElegido() throws Exception {
+		mockMvc.perform(post("/cierrecaja")
+				.header("Authorization", "Bearer " + token)
+				.contentType(MediaType.APPLICATION_JSON)
+				.content("{\"mes\":\"2025-11-01\",\"efectivo\":1000.0,\"banco\":2000.0,\"mercadopago\":300.0,\"dolares\":0.0}"))
+				.andExpect(status().isOk());
+
+		String mes = saldos("2025-12-01", "2025-12-31");
+		String primera = saldos("2025-12-01", "2025-12-10");
+		String segunda = saldos("2025-12-11", "2025-12-31");
+		for (int i = 0; i < 3; i++) {
+			double finalPrimera = numero(primera, "$.cuentas[" + i + "].saldoFinal");
+			org.junit.jupiter.api.Assertions.assertEquals(finalPrimera, numero(segunda, "$.cuentas[" + i + "].saldoInicial"), 0.001);
+			org.junit.jupiter.api.Assertions.assertEquals(numero(mes, "$.cuentas[" + i + "].saldoFinal"),
+					numero(segunda, "$.cuentas[" + i + "].saldoFinal"), 0.001);
+		}
+		org.junit.jupiter.api.Assertions.assertEquals("2025-11", JsonPath.read(mes, "$.cierreBase"));
+		org.junit.jupiter.api.Assertions.assertEquals(1000.0, numero(mes, "$.cuentas[0].saldoInicial"), 0.001);
+	}
+
+	@Test
+	void sinCierreAnteriorLosSaldosVienenVacios() throws Exception {
+		mockMvc.perform(get("/caja/saldos")
+				.header("Authorization", "Bearer " + token)
+				.param("fechaDesde", "2025-12-01").param("fechaHasta", "2025-12-31"))
+				.andExpect(status().isOk())
+				.andExpect(jsonPath("$.cierreBase").doesNotExist())
+				.andExpect(jsonPath("$.cuentas[0].saldoFinal").doesNotExist())
+				.andExpect(jsonPath("$.cuentas[0].movimientos").exists());
+	}
+
+	@Test
+	void losSaldosRechazanUnRangoAlReves() throws Exception {
+		mockMvc.perform(get("/caja/saldos")
+				.header("Authorization", "Bearer " + token)
+				.param("fechaDesde", "2025-12-10").param("fechaHasta", "2025-12-01"))
+				.andExpect(status().isBadRequest());
+	}
+
+	private String saldos(String desde, String hasta) throws Exception {
+		return mockMvc.perform(get("/caja/saldos")
+				.header("Authorization", "Bearer " + token)
+				.param("fechaDesde", desde).param("fechaHasta", hasta))
+				.andExpect(status().isOk())
+				.andReturn().getResponse().getContentAsString();
+	}
+
+	private double numero(String json, String path) {
+		return ((Number) JsonPath.read(json, path)).doubleValue();
+	}
 }

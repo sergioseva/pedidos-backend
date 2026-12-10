@@ -150,6 +150,12 @@ public class SeniaPedidoTest {
 	 */
 	@Test
 	void laVentaQueRetiraElPedidoDescuentaLaSenia() throws Exception {
+		// El saldo calculado arranca de lo contado en el cierre anterior: sin uno no hay saldo.
+		mockMvc.perform(post("/cierrecaja")
+				.header("Authorization", "Bearer " + token)
+				.contentType(MediaType.APPLICATION_JSON)
+				.content("{\"mes\":\"" + YearMonth.now().minusMonths(1) + "\",\"efectivo\":0.0,\"banco\":0.0,\"mercadopago\":0.0,\"dolares\":0.0}"))
+				.andExpect(status().isOk());
 		double saldoAntes = saldoTeoricoDelMes();
 		int id = crearPedido(5000, "TRANSFERENCIA_MERCADOPAGO");
 

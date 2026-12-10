@@ -48,4 +48,9 @@ public interface GastoRepository extends JpaRepository<Gasto, Integer> {
 			+ " WHERE g.facturaId IS NULL AND g.fecha >= :desde AND g.fecha <= :hasta"
 			+ " ORDER BY g.fecha DESC")
 	List<Gasto> buscarManualesEnRango(@Param("desde") Date desde, @Param("hasta") Date hasta);
+
+	/** Gastos cargados a mano sin medio (anteriores a V26): no descuentan de ninguna cuenta. */
+	@Query("SELECT coalesce(sum(g.monto), 0D) FROM Gasto g"
+			+ " WHERE g.facturaId IS NULL AND g.medioPago IS NULL AND g.fecha >= :desde AND g.fecha <= :hasta")
+	Double totalManualSinMedio(@Param("desde") Date desde, @Param("hasta") Date hasta);
 }
