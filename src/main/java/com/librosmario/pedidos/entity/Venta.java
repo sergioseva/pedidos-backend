@@ -60,6 +60,22 @@ public class Venta {
 	@OneToMany(mappedBy = "venta", cascade = CascadeType.ALL, orphanRemoval = true)
 	private List<VentaItem> items = new ArrayList<>();
 
+	/**
+	 * El pedido que el cliente retira con esta venta, si habia dejado seña. Un id suelto y no una
+	 * relacion: la venta no necesita el pedido entero, y serializarlo arrastraria sus items y su
+	 * cliente en cada listado de ventas.
+	 */
+	@Column(name = "ve_pedido_pe")
+	private Integer pedidoId;
+
+	/**
+	 * La seña de ese pedido, que ya entro a Caja el dia del pedido. {@link #total} sigue siendo el
+	 * ticket completo (lo vendido); lo que entra a Caja con la venta es total - senia. La pone el
+	 * servidor copiandola del pedido al vender, nunca el navegador.
+	 */
+	@Column(name = "ve_senia")
+	private Double senia;
+
 	public Integer getId() {
 		return id;
 	}
@@ -82,6 +98,22 @@ public class Venta {
 
 	public void setFecha(LocalDateTime fecha) {
 		this.fecha = fecha;
+	}
+
+	public Integer getPedidoId() {
+		return pedidoId;
+	}
+
+	public void setPedidoId(Integer pedidoId) {
+		this.pedidoId = pedidoId;
+	}
+
+	public Double getSenia() {
+		return senia;
+	}
+
+	public void setSenia(Double senia) {
+		this.senia = senia;
 	}
 
 	public Double getTotal() {

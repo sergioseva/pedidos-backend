@@ -10,6 +10,8 @@ import org.springframework.http.HttpStatus;
 import org.springframework.http.MediaType;
 import org.springframework.http.ResponseEntity;
 import org.springframework.security.access.prepost.PreAuthorize;
+import org.springframework.security.core.Authentication;
+import org.springframework.security.core.context.SecurityContextHolder;
 import org.springframework.web.bind.annotation.DeleteMapping;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
@@ -19,6 +21,7 @@ import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
 
 import com.librosmario.pedidos.entity.Venta;
+import com.librosmario.pedidos.payload.VentaHistorialDTO;
 import com.librosmario.pedidos.payload.VentaPorDiaDTO;
 import com.librosmario.pedidos.payload.VentaResumenDTO;
 import com.librosmario.pedidos.service.VentaService;
@@ -55,22 +58,26 @@ public class VentaController {
 		return ResponseEntity.ok(service.findById(id));
 	}
 
+	/**
+	 * El historial lo puede ver cualquier usuario (un empleado tiene que poder consultar que se
+	 * vendio), pero solo el admin recibe la venta completa: al resto le llega sin cuenta de
+	 * proveedor, margen ni factura (ver {@link VentaHistorialDTO}).
+	 */
 	@GetMapping(value = "/ventas/search/findByAll")
-	@PreAuthorize("hasRole('ADMIN')")
-	public ResponseEntity<List<Venta>> findByAll(@RequestParam(required = false) String libro,
+	public ResponseEntity<List<?>> findByAll(@RequestParam(required = false) String libro,
 												@RequestParam(required = false) String cliente,
 												@RequestParam(required = false) String isbn,
 												@RequestParam(required = false) String fechaDesde,
 												@RequestParam(required = false) String fechaHasta) {
-		return ResponseEntity.ok(service.findByAll(libro, cliente, isbn, fechaDesde, fechaHasta));
+		return ResponseEntity.ok(segunRol(service.findByAll(libro, cliente, isbn, fechaDesde, fechaHasta)));
 	}
 
+	/** Mismo criterio que findByAll: todos ven el historial, solo el admin lo contable. */
 	@GetMapping(value = "/ventas/search/findByAny")
-	@PreAuthorize("hasRole('ADMIN')")
-	public ResponseEntity<List<Venta>> findByAny(@RequestParam(required = false) String parametro,
+	public ResponseEntity<List<?>> findByAny(@RequestParam(required = false) String parametro,
 												 @RequestParam(required = false) String fechaDesde,
 												 @RequestParam(required = false) String fechaHasta) {
-		return ResponseEntity.ok(service.findByAny(parametro, fechaDesde, fechaHasta));
+		return ResponseEntity.ok(segunRol(service.findByAny(parametro, fechaDesde, fechaHasta)));
 	}
 
 	@GetMapping(value = "/ventas/estadisticas/porDia")
@@ -112,5 +119,12 @@ public class VentaController {
 	public ResponseEntity<Void> deleteVenta(@PathVariable Integer id) {
 		service.deleteVenta(id);
 		return ResponseEntity.noContent().build();
+	}
+
+	private List<?> segunRol(List<Venta> ventas) {
+		Authentication auth = SecurityContextHolder.getContext().getAuthentication();
+		boolean admin = auth != null && auth.getAuthorities().stream()
+				.anyMatch(a -> "ROLE_ADMIN".equals(a.getAuthority()));
+		return admin ? ventas : ventas.stream().map(VentaHistorialDTO::new).toList();
 	}
 }

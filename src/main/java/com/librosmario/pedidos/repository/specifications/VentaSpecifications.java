@@ -4,6 +4,7 @@ import java.text.MessageFormat;
 import java.time.LocalDateTime;
 
 import jakarta.persistence.criteria.Join;
+import jakarta.persistence.criteria.JoinType;
 import jakarta.persistence.criteria.Predicate;
 
 import org.springframework.data.jpa.domain.Specification;
@@ -21,10 +22,14 @@ public final class VentaSpecifications {
 		return MessageFormat.format("%{0}%", expression.toLowerCase());
 	}
 
-	/** Inner join: a sale with no cliente simply cannot match a cliente filter. */
+	/**
+	 * LEFT join, no inner: findByAny combina esto con OR, y un inner join saca del resultado entero
+	 * a toda venta sin cliente -- buscar un libro no encontraba las ventas de mostrador anonimas.
+	 * Mismo problema que RemitoSpecifications. Una venta sin cliente igual no matchea este filtro.
+	 */
 	public static Specification<Venta> clienteContains(String expression) {
 		return (root, query, builder) -> {
-			Join<Venta, Cliente> clienteJoin = root.join("cliente");
+			Join<Venta, Cliente> clienteJoin = root.join("cliente", JoinType.LEFT);
 			return builder.like(builder.lower(clienteJoin.get("nombre")), contains(expression));
 		};
 	}

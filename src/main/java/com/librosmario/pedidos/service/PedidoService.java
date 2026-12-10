@@ -10,7 +10,10 @@ import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.data.jpa.domain.Specification;
 import org.springframework.stereotype.Service;
 
+import com.librosmario.pedidos.entity.MedioPago;
 import com.librosmario.pedidos.entity.Pedido;
+import com.librosmario.pedidos.exception.BadRequestException;
+import com.librosmario.pedidos.payload.PedidoSeniaDTO;
 import com.librosmario.pedidos.entity.PedidoItem;
 import com.librosmario.pedidos.repository.PedidoItemRepository;
 import com.librosmario.pedidos.repository.PedidoRepository;
@@ -30,6 +33,10 @@ public class PedidoService {
 	Specification<Pedido> specification;
 	
 	public Pedido createPedido(Pedido pedido){
+		validarSenia(pedido);
+		// La fecha del pedido es tambien la de la seña en Caja: la pone el servidor, no el reloj (ni
+		// la zona horaria) del navegador.
+		pedido.setFecha(LocalDateTime.now());
         for (PedidoItem pi : pedido.getPedidoItems()) {
             pi.setPedido(pedido);
         }
@@ -41,6 +48,32 @@ public class PedidoService {
 		
 	}
 	
+	/**
+	 * Una seña es plata que entra a Caja, asi que tiene que decir por donde entro. Sin seña el medio
+	 * se descarta: un pedido sin seña no movio plata.
+	 */
+	private void validarSenia(Pedido pedido) {
+		double senia = pedido.getSenia() == null ? 0d : pedido.getSenia();
+		if (senia < 0) {
+			throw new BadRequestException("La seña no puede ser negativa");
+		}
+		if (senia == 0) {
+			pedido.setMedioPago(null);
+			return;
+		}
+		if (pedido.getTotal() != null && senia > pedido.getTotal()) {
+			throw new BadRequestException("La seña no puede superar el total del pedido");
+		}
+		if (pedido.getMedioPago() == null || !MedioPago.VALORES.contains(pedido.getMedioPago())) {
+			throw new BadRequestException("Falta el medio de pago de la seña");
+		}
+	}
+
+	/** Pedidos con seña que todavia no se retiraron, para vincularlos a una venta. */
+	public List<PedidoSeniaDTO> seniasSinRetirar(Integer clienteId) {
+		return repository.buscarConSeniaSinRetirar(clienteId).stream().map(PedidoSeniaDTO::new).toList();
+	}
+
 	public List<Pedido> findByAll(String libro,String cliente, String fechaDesde, String fechaHasta ) {
 
 		specification = Specification

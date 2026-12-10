@@ -21,6 +21,7 @@ import com.librosmario.pedidos.entity.Gasto;
 import com.librosmario.pedidos.entity.MedioPago;
 import com.librosmario.pedidos.entity.MovimientoCaja;
 import com.librosmario.pedidos.entity.MovimientoSocio;
+import com.librosmario.pedidos.entity.Pedido;
 import com.librosmario.pedidos.entity.Recibo;
 import com.librosmario.pedidos.entity.Venta;
 import com.librosmario.pedidos.exception.BadRequestException;
@@ -33,6 +34,7 @@ import com.librosmario.pedidos.repository.FacturaRepository;
 import com.librosmario.pedidos.repository.GastoRepository;
 import com.librosmario.pedidos.repository.MovimientoCajaRepository;
 import com.librosmario.pedidos.repository.MovimientoSocioRepository;
+import com.librosmario.pedidos.repository.PedidoRepository;
 import com.librosmario.pedidos.repository.ReciboRepository;
 import com.librosmario.pedidos.repository.VentaRepository;
 
@@ -42,7 +44,8 @@ import com.librosmario.pedidos.repository.VentaRepository;
  * pago se calcula en el momento, igual que el resto de los totales derivados de este sistema
  * (saldo de consignacion, resultado del mes). Esta tabla es solo lo que no sale de otra parte:
  * depositos, retiros para el banco, ajustes. Los gastos tampoco se cargan aca: cada uno dice de
- * que medio salio y se resta solo.
+ * que medio salio y se resta solo. Las señas de pedido tampoco: entran por el medio que se eligio
+ * al tomar el pedido, y la venta que lo retira descuenta esa seña para no contarla dos veces.
  */
 @Service
 public class CajaService {
@@ -66,6 +69,9 @@ public class CajaService {
 
 	@Autowired
 	GastoRepository gastoRepository;
+
+	@Autowired
+	PedidoRepository pedidoRepository;
 
 	public List<MovimientoCaja> buscar(String fechaDesde, String fechaHasta, String medioPago) {
 		SimpleDateFormat sdf = new SimpleDateFormat("yyyy-MM-dd");
@@ -156,7 +162,10 @@ public class CajaService {
 
 		List<ResumenCajaDTO> resultado = new ArrayList<>();
 		for (String medio : MedioPago.VALORES) {
+			// Ya viene sin la seña de los pedidos que se retiraron: esa parte entra en la columna senias.
 			double ventas = redondear(nz(ventaRepository.totalPorMedioPago(medio, periodo.desdeVenta, periodo.hastaVenta)));
+			double senias = redondear(nz(pedidoRepository.totalSeniaPorMedio(medio, periodo.desdeVenta,
+					periodo.hastaVenta)));
 			double consignacion = redondear(nz(reciboRepository.totalCobradoPorTipoYMedio(
 					Remito.TIPO_VENTA_CONSIGNACION, medio, periodo.desdeRecibo, periodo.hastaRecibo)));
 			double socios = redondear(nz(movimientoSocioRepository.totalPorMedio(medio, periodo.desdeManual,
@@ -171,8 +180,8 @@ public class CajaService {
 			// completo del recibo y no con los de mc_fecha.
 			double gastos = redondear(-nz(gastoRepository.totalPorMedio(medio, periodo.desdeRecibo,
 					periodo.hastaRecibo)));
-			resultado.add(new ResumenCajaDTO(medio, ventas, consignacion, socios, manual, facturas, gastos,
-					redondear(ventas + consignacion + socios + manual + facturas + gastos)));
+			resultado.add(new ResumenCajaDTO(medio, ventas, senias, consignacion, socios, manual, facturas, gastos,
+					redondear(ventas + senias + consignacion + socios + manual + facturas + gastos)));
 		}
 		return resultado;
 	}
@@ -187,8 +196,18 @@ public class CajaService {
 
 		List<DetalleCajaDTO> resultado = new ArrayList<>();
 		for (Venta venta : ventaRepository.buscarEnRango(periodo.desdeVenta, periodo.hastaVenta)) {
+			// Lo que entro con la venta, no el ticket: la seña del pedido ya entro el dia del pedido.
+			double senia = nz(venta.getSenia());
+			String descripcion = "Venta #" + venta.getId()
+					+ (senia > 0 ? " (descuenta seña del pedido #" + venta.getPedidoId() + ")" : "");
 			resultado.add(new DetalleCajaDTO(DetalleCajaDTO.ORIGEN_VENTA, aFechaHora(venta.getFecha()),
-					venta.getMedioPago(), "Venta #" + venta.getId(), nz(venta.getTotal()), venta.getId()));
+					venta.getMedioPago(), descripcion, redondear(nz(venta.getTotal()) - senia), venta.getId()));
+		}
+		for (Pedido pedido : pedidoRepository.buscarSeniasEnRango(periodo.desdeVenta, periodo.hastaVenta)) {
+			String cliente = pedido.getCliente() != null ? " - " + pedido.getCliente().getNombre() : "";
+			resultado.add(new DetalleCajaDTO(DetalleCajaDTO.ORIGEN_SENIA, aFechaHora(pedido.getFecha()),
+					pedido.getMedioPago(), "Seña pedido #" + pedido.getId() + cliente, nz(pedido.getSenia()),
+					pedido.getId()));
 		}
 		for (Recibo recibo : reciboRepository.buscarPorTipo(Remito.TIPO_VENTA_CONSIGNACION,
 				periodo.desdeRecibo, periodo.hastaRecibo)) {

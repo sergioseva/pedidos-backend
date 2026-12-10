@@ -13,6 +13,7 @@ public class Pedido_ {
 	public static volatile SingularAttribute<Pedido,Cliente> cliente;
 	public static volatile SingularAttribute<Pedido,LocalDateTime> fecha;
 	public static volatile SingularAttribute<Pedido,Double> senia;
+	public static volatile SingularAttribute<Pedido,String> medioPago;
 	public static volatile SingularAttribute<Pedido,Double> total;
 	public static volatile SingularAttribute<Pedido,Boolean> adomicilio;
 	public static volatile SingularAttribute<Pedido,String> domicilio;

@@ -31,6 +31,9 @@ public class Pedido {
     private LocalDateTime fecha=LocalDateTime.now();
 	@Column(name="pe_senia")
     private Double senia;
+	/** Por donde entro la seña; Caja la suma en ese medio. Null si no hubo seña (o pedido anterior a V28). */
+	@Column(name="pe_medio_pago", length = 40)
+    private String medioPago;
 	@Column(name="pe_total")
     private Double total;
 	@Column(name="pe_adomicilio")
@@ -94,6 +97,16 @@ public class Pedido {
 
 	public void setTotal(Double total) {
 		this.total = total;
+	}
+
+
+	public String getMedioPago() {
+		return medioPago;
+	}
+
+
+	public void setMedioPago(String medioPago) {
+		this.medioPago = medioPago;
 	}
 
 

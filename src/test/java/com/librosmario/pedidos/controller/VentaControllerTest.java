@@ -217,9 +217,39 @@ public class VentaControllerTest {
 		mockMvc.perform(get("/ventas/estadisticas/resumen")
 				.header("Authorization", "Bearer " + vendedorToken))
 				.andExpect(status().is4xxClientError());
-		mockMvc.perform(get("/ventas/search/findByAny")
+	}
+
+	/**
+	 * El historial si: un empleado tiene que poder consultar que se vendio. Pero sin lo contable de
+	 * cada item (cuenta de proveedor, margen, ganancia, factura), que solo ve el admin.
+	 */
+	@Test
+	void unVendedorVeElHistorialSinLoContable() throws Exception {
+		mockMvc.perform(post("/ventas")
+				.header("Authorization", "Bearer " + vendedorToken)
+				.contentType(MediaType.APPLICATION_JSON)
+				.content(ventaJson("", item("111", "Historial", 1, 300.0))))
+				.andExpect(status().isCreated());
+
+		mockMvc.perform(get("/ventas/search/findByAny").param("parametro", "Historial")
 				.header("Authorization", "Bearer " + vendedorToken))
-				.andExpect(status().is4xxClientError());
+				.andExpect(status().isOk())
+				.andExpect(jsonPath("$[0].total").value(300.0))
+				.andExpect(jsonPath("$[0].items[0].libro").value("Historial"))
+				.andExpect(jsonPath("$[0].items[0].precio").value(300.0))
+				.andExpect(jsonPath("$[0].items[0].margenPct").doesNotExist())
+				.andExpect(jsonPath("$[0].items[0].ganancia").doesNotExist())
+				.andExpect(jsonPath("$[0].items[0].cuentaProveedor").doesNotExist());
+
+		mockMvc.perform(get("/ventas/search/findByAll").param("libro", "Historial")
+				.header("Authorization", "Bearer " + vendedorToken))
+				.andExpect(status().isOk())
+				.andExpect(jsonPath("$[0].items[0].ganancia").doesNotExist());
+
+		mockMvc.perform(get("/ventas/search/findByAny").param("parametro", "Historial")
+				.header("Authorization", "Bearer " + adminToken))
+				.andExpect(status().isOk())
+				.andExpect(jsonPath("$[0].items[0].ganancia").exists());
 	}
 
 	@Test
@@ -347,6 +377,22 @@ public class VentaControllerTest {
 		mockMvc.perform(get("/ventas/search/findByAll")
 				.header("Authorization", "Bearer " + adminToken)
 				.param("isbn", "9789871051014"))
+				.andExpect(status().isOk())
+				.andExpect(jsonPath("$.length()").value(1));
+	}
+
+	/** Regresion: buscar por libro tiene que encontrar tambien las ventas sin cliente. */
+	@Test
+	void buscarPorLibroEncuentraVentasSinCliente() throws Exception {
+		mockMvc.perform(post("/ventas")
+				.header("Authorization", "Bearer " + vendedorToken)
+				.contentType(MediaType.APPLICATION_JSON)
+				.content(ventaJson("", item("222", "Sin cliente", 1, 10.0))))
+				.andExpect(status().isCreated());
+
+		mockMvc.perform(get("/ventas/search/findByAny")
+				.header("Authorization", "Bearer " + adminToken)
+				.param("parametro", "sin cliente"))
 				.andExpect(status().isOk())
 				.andExpect(jsonPath("$.length()").value(1));
 	}

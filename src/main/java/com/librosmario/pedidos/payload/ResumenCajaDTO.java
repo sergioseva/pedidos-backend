@@ -1,7 +1,8 @@
 package com.librosmario.pedidos.payload;
 
 /**
- * Lo que entro (y lo que salio) por un medio de pago en el periodo: ventas de mostrador, cobros
+ * Lo que entro (y lo que salio) por un medio de pago en el periodo: ventas de mostrador (sin la
+ * seña de los pedidos que retiran), señas de pedidos, cobros
  * de comercios en consignacion, retiros y aportes de socios, movimientos manuales, y facturas
  * pagadas, y gastos. facturas y gastos ya vienen negativos (es plata que salio), igual que manual/socios cuando son
  * un egreso.
@@ -10,6 +11,7 @@ public class ResumenCajaDTO {
 
 	private final String medioPago;
 	private final double ventas;
+	private final double senias;
 	private final double consignacion;
 	private final double socios;
 	private final double manual;
@@ -17,10 +19,11 @@ public class ResumenCajaDTO {
 	private final double gastos;
 	private final double total;
 
-	public ResumenCajaDTO(String medioPago, double ventas, double consignacion, double socios, double manual,
+	public ResumenCajaDTO(String medioPago, double ventas, double senias, double consignacion, double socios, double manual,
 			double facturas, double gastos, double total) {
 		this.medioPago = medioPago;
 		this.ventas = ventas;
+		this.senias = senias;
 		this.consignacion = consignacion;
 		this.socios = socios;
 		this.manual = manual;
@@ -35,6 +38,10 @@ public class ResumenCajaDTO {
 
 	public double getVentas() {
 		return ventas;
+	}
+
+	public double getSenias() {
+		return senias;
 	}
 
 	public double getConsignacion() {
