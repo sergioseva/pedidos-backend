@@ -1,5 +1,8 @@
 package com.librosmario.pedidos.controller;
 
+import java.time.LocalDate;
+import java.time.format.DateTimeParseException;
+
 import java.util.List;
 
 import org.apache.logging.log4j.LogManager;
@@ -21,6 +24,7 @@ import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
 
 import com.librosmario.pedidos.entity.Venta;
+import com.librosmario.pedidos.exception.BadRequestException;
 import com.librosmario.pedidos.payload.VentaHistorialDTO;
 import com.librosmario.pedidos.payload.VentaPorDiaDTO;
 import com.librosmario.pedidos.payload.VentaResumenDTO;
@@ -60,8 +64,8 @@ public class VentaController {
 
 	/**
 	 * El historial lo puede ver cualquier usuario (un empleado tiene que poder consultar que se
-	 * vendio), pero solo el admin recibe la venta completa: al resto le llega sin cuenta de
-	 * proveedor, margen ni factura (ver {@link VentaHistorialDTO}).
+	 * vendio), pero solo el admin lo ve entero: al resto le llegan solo las ventas de hoy y de ayer,
+	 * y sin cuenta de proveedor, margen ni factura (ver {@link VentaHistorialDTO}).
 	 */
 	@GetMapping(value = "/ventas/search/findByAll")
 	public ResponseEntity<List<?>> findByAll(@RequestParam(required = false) String libro,
@@ -69,15 +73,29 @@ public class VentaController {
 												@RequestParam(required = false) String isbn,
 												@RequestParam(required = false) String fechaDesde,
 												@RequestParam(required = false) String fechaHasta) {
-		return ResponseEntity.ok(segunRol(service.findByAll(libro, cliente, isbn, fechaDesde, fechaHasta)));
+		if (esAdmin()) {
+			return ResponseEntity.ok(service.findByAll(libro, cliente, isbn, fechaDesde, fechaHasta));
+		}
+		String[] rango = rangoDeEmpleado(fechaDesde, fechaHasta);
+		if (rango == null) {
+			return ResponseEntity.ok(List.of());
+		}
+		return ResponseEntity.ok(aHistorial(service.findByAll(libro, cliente, isbn, rango[0], rango[1])));
 	}
 
-	/** Mismo criterio que findByAll: todos ven el historial, solo el admin lo contable. */
+	/** Mismo criterio que findByAll: el admin todo, el resto hoy y ayer sin lo contable. */
 	@GetMapping(value = "/ventas/search/findByAny")
 	public ResponseEntity<List<?>> findByAny(@RequestParam(required = false) String parametro,
 												 @RequestParam(required = false) String fechaDesde,
 												 @RequestParam(required = false) String fechaHasta) {
-		return ResponseEntity.ok(segunRol(service.findByAny(parametro, fechaDesde, fechaHasta)));
+		if (esAdmin()) {
+			return ResponseEntity.ok(service.findByAny(parametro, fechaDesde, fechaHasta));
+		}
+		String[] rango = rangoDeEmpleado(fechaDesde, fechaHasta);
+		if (rango == null) {
+			return ResponseEntity.ok(List.of());
+		}
+		return ResponseEntity.ok(aHistorial(service.findByAny(parametro, rango[0], rango[1])));
 	}
 
 	@GetMapping(value = "/ventas/estadisticas/porDia")
@@ -121,10 +139,43 @@ public class VentaController {
 		return ResponseEntity.noContent().build();
 	}
 
-	private List<?> segunRol(List<Venta> ventas) {
+	private boolean esAdmin() {
 		Authentication auth = SecurityContextHolder.getContext().getAuthentication();
-		boolean admin = auth != null && auth.getAuthorities().stream()
+		return auth != null && auth.getAuthorities().stream()
 				.anyMatch(a -> "ROLE_ADMIN".equals(a.getAuthority()));
-		return admin ? ventas : ventas.stream().map(VentaHistorialDTO::new).toList();
+	}
+
+	private List<VentaHistorialDTO> aHistorial(List<Venta> ventas) {
+		return ventas.stream().map(VentaHistorialDTO::new).toList();
+	}
+
+	/**
+	 * Un empleado ve solo las ventas de ayer y de hoy. Lo que pida se recorta a ese rango (sin
+	 * fechas, es el rango entero) en vez de rechazarse, asi la pantalla no tiene que saber la regla
+	 * para no fallar. Null si lo pedido cae entero fuera: no hay nada que mostrarle.
+	 */
+	private String[] rangoDeEmpleado(String fechaDesde, String fechaHasta) {
+		LocalDate hoy = LocalDate.now();
+		LocalDate ayer = hoy.minusDays(1);
+		LocalDate desde = fechaDesde == null || fechaDesde.isBlank() ? ayer : parsear(fechaDesde);
+		LocalDate hasta = fechaHasta == null || fechaHasta.isBlank() ? hoy : parsear(fechaHasta);
+		if (desde.isBefore(ayer)) {
+			desde = ayer;
+		}
+		if (hasta.isAfter(hoy)) {
+			hasta = hoy;
+		}
+		if (desde.isAfter(hasta)) {
+			return null;
+		}
+		return new String[] { desde.toString(), hasta.toString() };
+	}
+
+	private LocalDate parsear(String fecha) {
+		try {
+			return LocalDate.parse(fecha.trim());
+		} catch (DateTimeParseException e) {
+			throw new BadRequestException("Fecha invalida: '" + fecha + "'. Formato esperado yyyy-MM-dd");
+		}
 	}
 }

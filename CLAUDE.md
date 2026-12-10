@@ -168,7 +168,7 @@ Stateless JWT authentication. Public endpoints: `/api/auth/**`, `/actuator/**`. 
 
 Uses JPA Specification pattern (`JpaSpecificationExecutor`) for flexible search/filtering in `PedidoSpecifications`, `ClienteSpecifications`, `CatalogoSpecifications`, `RemitoSpecifications`. Search endpoints follow `findByAny` (OR logic) and `findByAll` (AND logic) naming conventions. Any optional association joined in a specification must be `JoinType.LEFT` (see `RemitoSpecifications`, `VentaSpecifications.clienteContains`): under OR, an inner join silently drops every row without it from the whole result. `/remitos/search/*` accepts `tipo` as a comma-separated list, so the consignment screen can ask for a shop's three movement types at once.
 
-The ventas history (`/ventas/search/*`) is open to every user, but only `ROLE_ADMIN` gets the full `Venta`; everyone else gets `VentaHistorialDTO`, without supplier account, margin, profit or invoice. Statistics, export and delete stay admin-only.
+The ventas history (`/ventas/search/*`) is open to every user, but only `ROLE_ADMIN` sees all of it: everyone else gets only yesterday's and today's sales (any requested range is clipped to that, server-side) as `VentaHistorialDTO`, without supplier account, margin, profit or invoice. Statistics, export and delete stay admin-only.
 
 ### Batch Processing
 

@@ -34,6 +34,9 @@ public class VentaControllerTest {
 	@Autowired
 	private JwtTokenProvider tokenProvider;
 
+	@Autowired
+	private org.springframework.jdbc.core.JdbcTemplate jdbcTemplate;
+
 	/** 'test' holds ROLE_ADMIN + ROLE_USER; 'vendedor' holds only ROLE_USER. */
 	private String adminToken;
 	private String vendedorToken;
@@ -377,6 +380,55 @@ public class VentaControllerTest {
 		mockMvc.perform(get("/ventas/search/findByAll")
 				.header("Authorization", "Bearer " + adminToken)
 				.param("isbn", "9789871051014"))
+				.andExpect(status().isOk())
+				.andExpect(jsonPath("$.length()").value(1));
+	}
+
+	/**
+	 * Un empleado ve solo hoy y ayer: un rango mas largo se recorta, uno que cae entero antes de
+	 * ayer no trae nada. El admin sigue viendo todo.
+	 */
+	@Test
+	void unVendedorSoloVeLasVentasDeHoyYAyer() throws Exception {
+		mockMvc.perform(post("/ventas")
+				.header("Authorization", "Bearer " + vendedorToken)
+				.contentType(MediaType.APPLICATION_JSON)
+				.content(ventaJson("", item("333", "Vieja", 1, 10.0))))
+				.andExpect(status().isCreated());
+		mockMvc.perform(post("/ventas")
+				.header("Authorization", "Bearer " + vendedorToken)
+				.contentType(MediaType.APPLICATION_JSON)
+				.content(ventaJson("", item("444", "Reciente", 1, 10.0))))
+				.andExpect(status().isCreated());
+		jdbcTemplate.update("UPDATE ve_venta SET ve_fecha = ? WHERE ve_venta_k IN"
+				+ " (SELECT vi_venta_ve FROM vi_venta_item WHERE vi_isbn = '333')",
+				java.time.LocalDateTime.now().minusDays(2));
+		String haceUnMes = java.time.LocalDate.now().minusDays(30).toString();
+		String hoy = java.time.LocalDate.now().toString();
+
+		mockMvc.perform(get("/ventas/search/findByAny")
+				.header("Authorization", "Bearer " + vendedorToken)
+				.param("fechaDesde", haceUnMes).param("fechaHasta", hoy))
+				.andExpect(status().isOk())
+				.andExpect(jsonPath("$[?(@.items[0].libro == 'Reciente')]").isNotEmpty())
+				.andExpect(jsonPath("$[?(@.items[0].libro == 'Vieja')]").isEmpty());
+
+		mockMvc.perform(get("/ventas/search/findByAll")
+				.header("Authorization", "Bearer " + vendedorToken)
+				.param("libro", "Vieja").param("fechaDesde", haceUnMes))
+				.andExpect(status().isOk())
+				.andExpect(jsonPath("$.length()").value(0));
+
+		String haceTres = java.time.LocalDate.now().minusDays(3).toString();
+		mockMvc.perform(get("/ventas/search/findByAny")
+				.header("Authorization", "Bearer " + vendedorToken)
+				.param("fechaDesde", haceTres).param("fechaHasta", haceTres))
+				.andExpect(status().isOk())
+				.andExpect(jsonPath("$.length()").value(0));
+
+		mockMvc.perform(get("/ventas/search/findByAny")
+				.header("Authorization", "Bearer " + adminToken)
+				.param("parametro", "Vieja").param("fechaDesde", haceUnMes))
 				.andExpect(status().isOk())
 				.andExpect(jsonPath("$.length()").value(1));
 	}
