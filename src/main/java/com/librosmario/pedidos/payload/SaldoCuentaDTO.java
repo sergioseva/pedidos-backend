@@ -15,11 +15,11 @@ public class SaldoCuentaDTO {
 	/** Positiva: sobra. Negativa: falta. Null si no hay contado o no hay saldo inicial. */
 	private final Double diferencia;
 
-	public SaldoCuentaDTO(String cuenta, Double saldoInicial, double movimientos, Double contado) {
+	public SaldoCuentaDTO(String cuenta, Double saldoInicial, double movimientos, Double saldoFinal, Double contado) {
 		this.cuenta = cuenta;
 		this.saldoInicial = saldoInicial;
 		this.movimientos = movimientos;
-		this.saldoFinal = saldoInicial == null ? null : redondear(saldoInicial + movimientos);
+		this.saldoFinal = saldoFinal;
 		this.contado = contado;
 		this.diferencia = contado == null || saldoFinal == null ? null : redondear(contado - saldoFinal);
 	}

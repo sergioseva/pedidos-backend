@@ -7,7 +7,8 @@ import java.util.List;
  * haber en cada cuenta. Nada de lo calculado se guarda: se recalcula siempre (ver SaldoCajaService).
  *
  * Lo calculado es un saldo, no lo que se movio en el mes: arranca de lo contado en el cierre
- * anterior guardado (`cierreBase`). Sin cierre anterior no hay de donde partir, y entonces
+ * anterior guardado (`cierreBase`) o de un saldo inicial cargado (`saldoInicialFecha`). Sin
+ * ninguno de los dos no hay de donde partir, y entonces
  * `saldoTeorico` y `diferencia` vienen null: comparar lo contado contra solo los movimientos del
  * mes daba un "sobra" igual a la plata que ya habia el dia 1.
  *
@@ -24,8 +25,12 @@ public class CierreCajaDTO {
 	private final String observaciones;
 	/** Si ya hay algo cargado para este mes, o la pantalla arranca en blanco. */
 	private final boolean guardado;
-	/** yyyy-MM del cierre del que parten los saldos; null si no hay ninguno anterior. */
+	/** yyyy-MM del cierre del que parten los saldos, o null. */
 	private final String cierreBase;
+	/** yyyy-MM-dd del saldo inicial del que parten los saldos, o null. */
+	private final String saldoInicialFecha;
+	/** yyyy-MM-dd desde cuando se compara: el dia 1, o el saldo inicial si cae dentro del mes. */
+	private final String desde;
 	private final List<SaldoCuentaDTO> cuentas;
 	/** Lo movido en el mes sin medio de pago: existe, pero no cae en ninguna cuenta. */
 	private final double sinCuenta;
@@ -36,7 +41,8 @@ public class CierreCajaDTO {
 	private final Double diferencia;
 
 	public CierreCajaDTO(String mes, Double efectivo, Double banco, Double mercadopago, Double dolares,
-			String observaciones, boolean guardado, String cierreBase, List<SaldoCuentaDTO> cuentas, double sinCuenta) {
+			String observaciones, boolean guardado, String cierreBase, String saldoInicialFecha, String desde,
+			List<SaldoCuentaDTO> cuentas, double sinCuenta) {
 		this.mes = mes;
 		this.efectivo = efectivo;
 		this.banco = banco;
@@ -45,10 +51,12 @@ public class CierreCajaDTO {
 		this.observaciones = observaciones;
 		this.guardado = guardado;
 		this.cierreBase = cierreBase;
+		this.saldoInicialFecha = saldoInicialFecha;
+		this.desde = desde;
 		this.cuentas = cuentas;
 		this.sinCuenta = sinCuenta;
 		this.totalContado = redondear(nz(efectivo) + nz(banco) + nz(mercadopago));
-		this.saldoTeorico = cierreBase == null ? null
+		this.saldoTeorico = cierreBase == null && saldoInicialFecha == null ? null
 				: redondear(cuentas.stream().mapToDouble(c -> c.getSaldoFinal()).sum());
 		this.diferencia = saldoTeorico == null || !guardado ? null : redondear(totalContado - saldoTeorico);
 	}
@@ -91,6 +99,14 @@ public class CierreCajaDTO {
 
 	public String getCierreBase() {
 		return cierreBase;
+	}
+
+	public String getSaldoInicialFecha() {
+		return saldoInicialFecha;
+	}
+
+	public String getDesde() {
+		return desde;
 	}
 
 	public List<SaldoCuentaDTO> getCuentas() {

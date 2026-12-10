@@ -9,7 +9,6 @@ import java.time.format.DateTimeParseException;
 import java.util.ArrayList;
 import java.util.Date;
 import java.util.List;
-import java.util.Map;
 
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Service;
@@ -46,23 +45,24 @@ public class CierreCajaService {
 		LocalDate ultimoDia = mesElegido.atEndOfMonth();
 
 		CierreCaja existente = repository.findByMes(aFecha(primerDia)).orElse(null);
-		SaldoCajaService.SaldoInicial inicial = saldoService.saldoAlInicioDe(primerDia);
-		Map<String, Double> movimientos = saldoService.movimientos(primerDia, ultimoDia);
+		SaldoCajaService.Saldos saldos = saldoService.saldos(primerDia, ultimoDia);
 
 		List<SaldoCuentaDTO> cuentas = new ArrayList<>();
 		for (String cuenta : SaldoCajaService.CUENTAS) {
-			cuentas.add(new SaldoCuentaDTO(cuenta, inicial == null ? null : inicial.saldos.get(cuenta),
-					movimientos.get(cuenta), contado(existente, cuenta)));
+			cuentas.add(new SaldoCuentaDTO(cuenta, saldos.inicial == null ? null : saldos.inicial.get(cuenta),
+					saldos.movimientos.get(cuenta), saldos.saldoFinal == null ? null : saldos.saldoFinal.get(cuenta),
+					contado(existente, cuenta)));
 		}
-		double sinCuenta = saldoService.sinCuenta(primerDia, ultimoDia);
-		String base = inicial == null ? null : inicial.cierreBase;
+		double sinCuenta = saldoService.sinCuenta(saldos.desde, ultimoDia);
+		String inicial = saldos.saldoInicialFecha == null ? null : saldos.saldoInicialFecha.toString();
 
 		if (existente == null) {
-			return new CierreCajaDTO(mesElegido.toString(), null, null, null, null, null, false, base, cuentas, sinCuenta);
+			return new CierreCajaDTO(mesElegido.toString(), null, null, null, null, null, false, saldos.cierreBase,
+					inicial, saldos.desde.toString(), cuentas, sinCuenta);
 		}
 		return new CierreCajaDTO(mesElegido.toString(), existente.getEfectivo(), existente.getBanco(),
-				existente.getMercadopago(), existente.getDolares(), existente.getObservaciones(), true, base, cuentas,
-				sinCuenta);
+				existente.getMercadopago(), existente.getDolares(), existente.getObservaciones(), true,
+				saldos.cierreBase, inicial, saldos.desde.toString(), cuentas, sinCuenta);
 	}
 
 	private Double contado(CierreCaja cierre, String cuenta) {
