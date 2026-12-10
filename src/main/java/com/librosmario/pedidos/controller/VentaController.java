@@ -26,6 +26,8 @@ import org.springframework.web.bind.annotation.RestController;
 import com.librosmario.pedidos.entity.Venta;
 import com.librosmario.pedidos.exception.BadRequestException;
 import com.librosmario.pedidos.payload.VentaHistorialDTO;
+import com.librosmario.pedidos.payload.VentaConsignacionDTO;
+import com.librosmario.pedidos.service.VentaConsignacionService;
 import com.librosmario.pedidos.payload.VentaPorDiaDTO;
 import com.librosmario.pedidos.payload.VentaResumenDTO;
 import com.librosmario.pedidos.service.VentaService;
@@ -45,6 +47,9 @@ import com.librosmario.pedidos.service.VentaService;
 public class VentaController {
 
 	private static final Logger logger = LogManager.getLogger(VentaController.class);
+
+	@Autowired
+	VentaConsignacionService ventaConsignacionService;
 
 	@Autowired
 	VentaService service;
@@ -137,6 +142,26 @@ public class VentaController {
 	public ResponseEntity<Void> deleteVenta(@PathVariable Integer id) {
 		service.deleteVenta(id);
 		return ResponseEntity.noContent().build();
+	}
+
+	/**
+	 * Las ventas en consignacion del periodo, para el mismo listado. Mismo criterio de acceso:
+	 * el admin todo, con proveedor y margen; el resto hoy y ayer, sin lo contable.
+	 */
+	@GetMapping(value = "/ventas/consignacion")
+	public ResponseEntity<List<VentaConsignacionDTO>> ventasEnConsignacion(@RequestParam(required = false) String parametro,
+			@RequestParam(required = false) String fechaDesde,
+			@RequestParam(required = false) String fechaHasta) {
+		if (esAdmin()) {
+			return ResponseEntity.ok(ventaConsignacionService.buscar(parametro,
+					fechaDesde == null ? LocalDate.now().minusDays(30).toString() : fechaDesde,
+					fechaHasta == null ? LocalDate.now().toString() : fechaHasta, true));
+		}
+		String[] rango = rangoDeEmpleado(fechaDesde, fechaHasta);
+		if (rango == null) {
+			return ResponseEntity.ok(List.of());
+		}
+		return ResponseEntity.ok(ventaConsignacionService.buscar(parametro, rango[0], rango[1], false));
 	}
 
 	private boolean esAdmin() {

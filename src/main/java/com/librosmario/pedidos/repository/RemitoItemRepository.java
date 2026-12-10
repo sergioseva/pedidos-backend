@@ -70,6 +70,20 @@ public interface RemitoItemRepository extends JpaRepository<RemitoItem, Integer>
 	List<RemitoItem> itemsDeConsignacion(@Param("comercioId") Integer comercioId);
 
 	/**
+	 * Lo que los comercios vendieron en consignacion en el periodo, para mostrarlo en Consulta de
+	 * Ventas junto a las de mostrador. `texto` (ya en minusculas y con %) busca en titulo, ISBN y
+	 * comercio; null trae todo.
+	 */
+	@Query("SELECT i FROM RemitoItem i JOIN FETCH i.ri_remito_re r LEFT JOIN FETCH r.re_comercio_cm c"
+			+ " LEFT JOIN FETCH i.cuentaProveedor"
+			+ " WHERE r.re_tipo = 'VENTA_CONSIGNACION' AND r.re_fecha >= :desde AND r.re_fecha <= :hasta"
+			+ " AND (:texto IS NULL OR lower(i.ri_nombre_libro) LIKE :texto OR lower(i.ri_isbn) LIKE :texto"
+			+ "      OR lower(c.descripcion) LIKE :texto)"
+			+ " ORDER BY r.re_fecha DESC, r.re_remito_k DESC, i.ri_remito_item_k ASC")
+	List<RemitoItem> ventasDeConsignacion(@Param("desde") java.util.Date desde, @Param("hasta") java.util.Date hasta,
+			@Param("texto") String texto);
+
+	/**
 	 * Lo que un comercio vendio en consignacion de una cuenta de proveedor, todavia sin facturar.
 	 * Solo los remitos de VENTA_CONSIGNACION: una entrega (CONSIGNACION) todavia no es una venta,
 	 * y un retiro no vendio nada.

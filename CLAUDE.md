@@ -136,7 +136,9 @@ That signed aggregation is `RemitoItemRepository.estadoCuentaConsignacion`, whos
 
 A sale remito has at most one recibo (`uk_rc_remito`); payment is optional and can be issued later via `POST /remitos/{id}/recibo`. `Remito.recibo` is mapped as the inverse side so every remito carries its payment state (`pagado`) — that is what makes unpaid sales findable at all. `emitirRecibo` sets **both sides** of the association by hand: saving only the owning side leaves an already-loaded remito reporting itself unpaid.
 
-Consignment sales deliberately do **not** touch `ve_venta` — the Ventas section stays the till.
+Consignment sales deliberately do **not** touch `ve_venta` — the Ventas section stays the till. They are still *listed* in Consulta de Ventas (`GET /ventas/consignacion`, `VentaConsignacionService`), built from the `VENTA_CONSIGNACION` remitos, same access rule as the rest of that screen, and never added to its totals.
+
+The supplier account of a sold consigned book is copied at settlement from the delivery (`cuentaProveedorPorTitulo`). If the delivery had none, the sale item has none and never reaches Pendientes de Facturar — and the by-title fix (`PUT /remitos/consignacion/cuentaproveedor`) only touches deliveries of titles the shop still holds, so a title sold out could not be fixed at all. `PUT /remitoitems/{id}/proveedor` (admin, `VENTA_CONSIGNACION` items only, frozen once invoiced) fixes the sale item itself.
 
 Prices can be updated after delivery. The new value goes to `ri_precio_actual`, **never over `ri_precio`**: the delivery remito was already signed and has to keep saying what price it went out at. The balance and the settlement use `coalesce(ri_precio_actual, ri_precio)`. `POST /remitos/consignacion/{id}/precios` pulls current prices from the catalog by ISBN and reports how many titles found no match — two titles sharing an ISBN get the same price, which is the limit of that shortcut and the reason manual editing has to stay.
 
