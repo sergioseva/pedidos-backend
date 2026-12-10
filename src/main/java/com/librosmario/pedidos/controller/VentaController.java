@@ -1,5 +1,8 @@
 package com.librosmario.pedidos.controller;
 
+import java.time.LocalDate;
+import java.time.format.DateTimeParseException;
+
 import java.util.List;
 
 import org.apache.logging.log4j.LogManager;
@@ -10,6 +13,8 @@ import org.springframework.http.HttpStatus;
 import org.springframework.http.MediaType;
 import org.springframework.http.ResponseEntity;
 import org.springframework.security.access.prepost.PreAuthorize;
+import org.springframework.security.core.Authentication;
+import org.springframework.security.core.context.SecurityContextHolder;
 import org.springframework.web.bind.annotation.DeleteMapping;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
@@ -19,6 +24,8 @@ import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
 
 import com.librosmario.pedidos.entity.Venta;
+import com.librosmario.pedidos.exception.BadRequestException;
+import com.librosmario.pedidos.payload.VentaHistorialDTO;
 import com.librosmario.pedidos.payload.VentaPorDiaDTO;
 import com.librosmario.pedidos.payload.VentaResumenDTO;
 import com.librosmario.pedidos.service.VentaService;
@@ -55,22 +62,40 @@ public class VentaController {
 		return ResponseEntity.ok(service.findById(id));
 	}
 
+	/**
+	 * El historial lo puede ver cualquier usuario (un empleado tiene que poder consultar que se
+	 * vendio), pero solo el admin lo ve entero: al resto le llegan solo las ventas de hoy y de ayer,
+	 * y sin cuenta de proveedor, margen ni factura (ver {@link VentaHistorialDTO}).
+	 */
 	@GetMapping(value = "/ventas/search/findByAll")
-	@PreAuthorize("hasRole('ADMIN')")
-	public ResponseEntity<List<Venta>> findByAll(@RequestParam(required = false) String libro,
+	public ResponseEntity<List<?>> findByAll(@RequestParam(required = false) String libro,
 												@RequestParam(required = false) String cliente,
 												@RequestParam(required = false) String isbn,
 												@RequestParam(required = false) String fechaDesde,
 												@RequestParam(required = false) String fechaHasta) {
-		return ResponseEntity.ok(service.findByAll(libro, cliente, isbn, fechaDesde, fechaHasta));
+		if (esAdmin()) {
+			return ResponseEntity.ok(service.findByAll(libro, cliente, isbn, fechaDesde, fechaHasta));
+		}
+		String[] rango = rangoDeEmpleado(fechaDesde, fechaHasta);
+		if (rango == null) {
+			return ResponseEntity.ok(List.of());
+		}
+		return ResponseEntity.ok(aHistorial(service.findByAll(libro, cliente, isbn, rango[0], rango[1])));
 	}
 
+	/** Mismo criterio que findByAll: el admin todo, el resto hoy y ayer sin lo contable. */
 	@GetMapping(value = "/ventas/search/findByAny")
-	@PreAuthorize("hasRole('ADMIN')")
-	public ResponseEntity<List<Venta>> findByAny(@RequestParam(required = false) String parametro,
+	public ResponseEntity<List<?>> findByAny(@RequestParam(required = false) String parametro,
 												 @RequestParam(required = false) String fechaDesde,
 												 @RequestParam(required = false) String fechaHasta) {
-		return ResponseEntity.ok(service.findByAny(parametro, fechaDesde, fechaHasta));
+		if (esAdmin()) {
+			return ResponseEntity.ok(service.findByAny(parametro, fechaDesde, fechaHasta));
+		}
+		String[] rango = rangoDeEmpleado(fechaDesde, fechaHasta);
+		if (rango == null) {
+			return ResponseEntity.ok(List.of());
+		}
+		return ResponseEntity.ok(aHistorial(service.findByAny(parametro, rango[0], rango[1])));
 	}
 
 	@GetMapping(value = "/ventas/estadisticas/porDia")
@@ -112,5 +137,45 @@ public class VentaController {
 	public ResponseEntity<Void> deleteVenta(@PathVariable Integer id) {
 		service.deleteVenta(id);
 		return ResponseEntity.noContent().build();
+	}
+
+	private boolean esAdmin() {
+		Authentication auth = SecurityContextHolder.getContext().getAuthentication();
+		return auth != null && auth.getAuthorities().stream()
+				.anyMatch(a -> "ROLE_ADMIN".equals(a.getAuthority()));
+	}
+
+	private List<VentaHistorialDTO> aHistorial(List<Venta> ventas) {
+		return ventas.stream().map(VentaHistorialDTO::new).toList();
+	}
+
+	/**
+	 * Un empleado ve solo las ventas de ayer y de hoy. Lo que pida se recorta a ese rango (sin
+	 * fechas, es el rango entero) en vez de rechazarse, asi la pantalla no tiene que saber la regla
+	 * para no fallar. Null si lo pedido cae entero fuera: no hay nada que mostrarle.
+	 */
+	private String[] rangoDeEmpleado(String fechaDesde, String fechaHasta) {
+		LocalDate hoy = LocalDate.now();
+		LocalDate ayer = hoy.minusDays(1);
+		LocalDate desde = fechaDesde == null || fechaDesde.isBlank() ? ayer : parsear(fechaDesde);
+		LocalDate hasta = fechaHasta == null || fechaHasta.isBlank() ? hoy : parsear(fechaHasta);
+		if (desde.isBefore(ayer)) {
+			desde = ayer;
+		}
+		if (hasta.isAfter(hoy)) {
+			hasta = hoy;
+		}
+		if (desde.isAfter(hasta)) {
+			return null;
+		}
+		return new String[] { desde.toString(), hasta.toString() };
+	}
+
+	private LocalDate parsear(String fecha) {
+		try {
+			return LocalDate.parse(fecha.trim());
+		} catch (DateTimeParseException e) {
+			throw new BadRequestException("Fecha invalida: '" + fecha + "'. Formato esperado yyyy-MM-dd");
+		}
 	}
 }

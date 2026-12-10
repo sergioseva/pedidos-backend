@@ -14,6 +14,7 @@ public class DetalleCajaDTO {
 	public static final String ORIGEN_MANUAL = "MANUAL";
 	public static final String ORIGEN_FACTURA = "FACTURA";
 	public static final String ORIGEN_GASTO = "GASTO";
+	public static final String ORIGEN_SENIA = "SENIA";
 
 	private final String origen;
 	private final Date fecha;

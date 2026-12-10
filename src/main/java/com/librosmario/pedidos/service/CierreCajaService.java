@@ -23,6 +23,7 @@ import com.librosmario.pedidos.repository.FacturaRepository;
 import com.librosmario.pedidos.repository.GastoRepository;
 import com.librosmario.pedidos.repository.MovimientoSocioRepository;
 import com.librosmario.pedidos.repository.ReciboRepository;
+import com.librosmario.pedidos.repository.PedidoRepository;
 import com.librosmario.pedidos.repository.VentaRepository;
 
 /**
@@ -55,6 +56,9 @@ public class CierreCajaService {
 	@Autowired
 	FacturaRepository facturaRepository;
 
+	@Autowired
+	PedidoRepository pedidoRepository;
+
 	public CierreCajaDTO obtener(String mes) {
 		YearMonth mesElegido = parsearMes(mes);
 		LocalDate primerDia = mesElegido.atDay(1);
@@ -77,8 +81,13 @@ public class CierreCajaService {
 		// lo de stock propio: lo que paga el cliente en el momento es plata real en la caja sin
 		// importar de que cuenta sea el libro. Lo que se le debe a la distribuidora es una salida
 		// de caja distinta y posterior, el dia que se paga la factura (pagadoProveedores).
-		double ventasMostrador = redondear(nz(ventaRepository.totalVendido(
-				primerDia.atStartOfDay(), ultimoDia.atTime(LocalTime.MAX))));
+		// La seña de un pedido entra a la caja el dia del pedido, no el dia que se retira: por eso
+		// se suma por su cuenta y se le descuenta a la venta que lo retira (si no, contaria dos veces).
+		LocalDateTime inicio = primerDia.atStartOfDay();
+		LocalDateTime fin = ultimoDia.atTime(LocalTime.MAX);
+		double ventasMostrador = redondear(nz(ventaRepository.totalVendido(inicio, fin))
+				- nz(ventaRepository.totalSeniaDescontada(inicio, fin))
+				+ nz(pedidoRepository.totalSenias(inicio, fin)));
 
 		double cobradoComercios = redondear(nz(reciboRepository.totalCobradoPorTipo(
 				Remito.TIPO_VENTA_CONSIGNACION, desde, hasta)));

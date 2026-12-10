@@ -166,7 +166,9 @@ Stateless JWT authentication. Public endpoints: `/api/auth/**`, `/actuator/**`. 
 
 ### Dynamic Queries
 
-Uses JPA Specification pattern (`JpaSpecificationExecutor`) for flexible search/filtering in `PedidoSpecifications`, `ClienteSpecifications`, `CatalogoSpecifications`, `RemitoSpecifications`. Search endpoints follow `findByAny` (OR logic) and `findByAll` (AND logic) naming conventions. `/remitos/search/*` accepts `tipo` as a comma-separated list, so the consignment screen can ask for a shop's three movement types at once.
+Uses JPA Specification pattern (`JpaSpecificationExecutor`) for flexible search/filtering in `PedidoSpecifications`, `ClienteSpecifications`, `CatalogoSpecifications`, `RemitoSpecifications`. Search endpoints follow `findByAny` (OR logic) and `findByAll` (AND logic) naming conventions. Any optional association joined in a specification must be `JoinType.LEFT` (see `RemitoSpecifications`, `VentaSpecifications.clienteContains`): under OR, an inner join silently drops every row without it from the whole result. `/remitos/search/*` accepts `tipo` as a comma-separated list, so the consignment screen can ask for a shop's three movement types at once.
+
+The ventas history (`/ventas/search/*`) is open to every user, but only `ROLE_ADMIN` sees all of it: everyone else gets only yesterday's and today's sales (any requested range is clipped to that, server-side) as `VentaHistorialDTO`, without supplier account, margin, profit or invoice. Statistics, export and delete stay admin-only.
 
 ### Batch Processing
 
@@ -179,6 +181,8 @@ Triggered via `POST /catalogos/import` multipart file upload. File upload path c
 ### Gastos and Caja
 
 Every manually loaded `Gasto` requires `ga_medio_pago`, which is what subtracts it from that account in the Caja summary. Paying a COMPRA invoice also creates a `Gasto` (MERCADERIA), but that one carries `ga_factura_fa` and **no medio**: the payment already leaves Caja through the paid-invoices column, so Caja must exclude it or the same money is subtracted twice. Gastos predating V26 have neither and show in the Caja detail as "sin medio" without touching any account.
+
+A pedido's seña is money in: `pe_medio_pago` (V28) says which account, and Caja adds `pe_senia` there on the pedido's date (`senias` column, `SENIA` detail rows). The sale that hands the books over links the pedido (`ve_pedido_pe`, unique) and the server copies the seña into `ve_senia`. `ve_total` stays the full ticket — that is what was sold, and ventas reports and Resultado Mensual use it — while Caja and Cierre de Caja count `ve_total - ve_senia`, because that part already came in with the pedido. Pedidos predating V28 have no medio and Caja ignores their seña, as it always did.
 
 `Gasto.fecha` is bound straight from JSON, so it uses `FechaLocalDeserializer`: Jackson's default reads `yyyy-MM-dd` as UTC midnight, which on this server (UTC-3) is the previous day.
 

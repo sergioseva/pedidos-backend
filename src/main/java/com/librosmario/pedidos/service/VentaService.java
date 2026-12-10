@@ -20,6 +20,7 @@ import org.springframework.transaction.annotation.Transactional;
 import com.librosmario.pedidos.entity.Cliente;
 import com.librosmario.pedidos.entity.CuentaProveedor;
 import com.librosmario.pedidos.entity.MedioPago;
+import com.librosmario.pedidos.entity.Pedido;
 import com.librosmario.pedidos.entity.Venta;
 import com.librosmario.pedidos.entity.VentaItem;
 import com.librosmario.pedidos.exception.BadRequestException;
@@ -28,6 +29,7 @@ import com.librosmario.pedidos.payload.VentaPorDiaDTO;
 import com.librosmario.pedidos.payload.VentaResumenDTO;
 import com.librosmario.pedidos.repository.ClienteRepository;
 import com.librosmario.pedidos.repository.CuentaProveedorRepository;
+import com.librosmario.pedidos.repository.PedidoRepository;
 import com.librosmario.pedidos.repository.VentaItemRepository;
 import com.librosmario.pedidos.repository.VentaRepository;
 import com.librosmario.pedidos.repository.specifications.VentaSpecifications;
@@ -51,6 +53,9 @@ public class VentaService {
 
 	@Autowired
 	VentaItemRepository ventaItemRepository;
+
+	@Autowired
+	PedidoRepository pedidoRepository;
 
 	/**
 	 * Records a sale. Everything about the money is decided here, not by the caller: the total is
@@ -81,6 +86,7 @@ public class VentaService {
 		}
 
 		venta.setTotal(redondear(total));
+		aplicarSeniaDelPedido(venta);
 		venta.setFecha(LocalDateTime.now());
 		venta.setUsuario(usuarioActual());
 
@@ -88,6 +94,32 @@ public class VentaService {
 		logger.info("Venta {} registrada por '{}': {} items, total {}",
 				guardada.getId(), guardada.getUsuario(), guardada.getItems().size(), guardada.getTotal());
 		return guardada;
+	}
+
+	/**
+	 * Si la venta retira un pedido señado, descuenta esa seña: ya entro a Caja el dia del pedido, y
+	 * lo que el cliente paga ahora es solo el resto. El monto se copia del pedido aca, no lo manda el
+	 * navegador. Un pedido se retira una sola vez (tambien lo cierra uk_ve_pedido en la base).
+	 */
+	private void aplicarSeniaDelPedido(Venta venta) {
+		venta.setSenia(null);
+		if (venta.getPedidoId() == null) {
+			return;
+		}
+		Pedido pedido = pedidoRepository.findById(venta.getPedidoId())
+				.orElseThrow(() -> new ResourceNotFoundException("Pedido", "id", venta.getPedidoId()));
+		if (repository.existsByPedidoId(pedido.getId())) {
+			throw new BadRequestException("El pedido #" + pedido.getId() + " ya se retiro con otra venta");
+		}
+		double senia = redondear(pedido.getSenia() == null ? 0d : pedido.getSenia());
+		if (senia > venta.getTotal()) {
+			throw new BadRequestException("La seña del pedido #" + pedido.getId() + " ($" + senia
+					+ ") es mayor que el total de la venta ($" + venta.getTotal() + ")");
+		}
+		venta.setSenia(senia);
+		if (venta.getCliente() == null) {
+			venta.setCliente(pedido.getCliente());
+		}
 	}
 
 	/**
