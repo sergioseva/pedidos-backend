@@ -57,15 +57,17 @@ public interface PedidoRepository extends JpaRepository<Pedido, Integer>,JpaSpec
 	List<Pedido> buscarSeniasEnRango(@Param("desde") LocalDateTime desde, @Param("hasta") LocalDateTime hasta);
 
 	/**
-	 * Pedidos con seña que todavia no se retiraron con una venta, para elegirlos al vender. Los mas
-	 * nuevos primero: el que viene a retirar casi siempre es reciente.
+	 * Pedidos con seña desde una fecha que todavia no se retiraron con una venta, para elegirlos al
+	 * vender. Cliente e items en la misma consulta: la pantalla muestra los titulos de cada uno, y
+	 * traerlos de a uno eran cientos de consultas. Los mas nuevos primero.
 	 */
 	@RestResource(exported = false)
-	@Query("SELECT p FROM Pedido p WHERE p.senia > 0"
+	@Query("SELECT DISTINCT p FROM Pedido p LEFT JOIN FETCH p.cliente LEFT JOIN FETCH p.pedidoItems"
+			+ " WHERE p.senia > 0 AND p.fecha >= :desde"
 			+ " AND (:clienteId IS NULL OR p.cliente.id = :clienteId)"
 			+ " AND NOT EXISTS (SELECT 1 FROM Venta v WHERE v.pedidoId = p.id)"
 			+ " ORDER BY p.fecha DESC")
-	List<Pedido> buscarConSeniaSinRetirar(@Param("clienteId") Integer clienteId);
+	List<Pedido> buscarConSeniaSinRetirar(@Param("clienteId") Integer clienteId, @Param("desde") LocalDateTime desde);
 	
 }
 

@@ -69,9 +69,17 @@ public class PedidoService {
 		}
 	}
 
-	/** Pedidos con seña que todavia no se retiraron, para vincularlos a una venta. */
+	/**
+	 * Cuanto para atras se ofrecen pedidos señados al vender. Hasta V28 una venta nunca se vinculaba
+	 * a su pedido, asi que todo pedido viejo con seña figura "sin retirar" aunque se haya retirado
+	 * hace años: sin un limite la lista eran mas de mil, casi todos ya entregados.
+	 */
+	static final int DIAS_SENIA_PENDIENTE = 90;
+
+	/** Pedidos con seña de los ultimos DIAS_SENIA_PENDIENTE dias que no se retiraron, para la venta. */
 	public List<PedidoSeniaDTO> seniasSinRetirar(Integer clienteId) {
-		return repository.buscarConSeniaSinRetirar(clienteId).stream().map(PedidoSeniaDTO::new).toList();
+		LocalDateTime desde = LocalDateTime.now().minusDays(DIAS_SENIA_PENDIENTE);
+		return repository.buscarConSeniaSinRetirar(clienteId, desde).stream().map(PedidoSeniaDTO::new).toList();
 	}
 
 	public List<Pedido> findByAll(String libro,String cliente, String fechaDesde, String fechaHasta ) {

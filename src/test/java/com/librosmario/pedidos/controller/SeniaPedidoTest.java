@@ -42,6 +42,9 @@ public class SeniaPedidoTest {
 	@Autowired
 	private JwtTokenProvider tokenProvider;
 
+	@Autowired
+	private org.springframework.jdbc.core.JdbcTemplate jdbcTemplate;
+
 	private String token;
 	private String vendedorToken;
 	private String hoy;
@@ -257,6 +260,14 @@ public class SeniaPedidoTest {
 				.andExpect(jsonPath("$[?(@.id == " + pendiente + ")].libros").value("Libro Señado"))
 				.andExpect(jsonPath("$[?(@.id == " + retirado + ")]").isEmpty())
 				.andExpect(jsonPath("$[?(@.senia == 0)]").isEmpty());
+
+		// Los pedidos viejos no se ofrecen: hasta V28 nunca se vinculaban a la venta que los retiro.
+		jdbcTemplate.update("UPDATE pe_pedido SET pe_fecha = ? WHERE pe_pedido_k = ?",
+				java.time.LocalDateTime.now().minusDays(91), pendiente);
+		mockMvc.perform(get("/pedidos/seniasSinRetirar").param("clienteId", "2")
+				.header("Authorization", "Bearer " + vendedorToken))
+				.andExpect(status().isOk())
+				.andExpect(jsonPath("$[?(@.id == " + pendiente + ")]").isEmpty());
 
 		mockMvc.perform(get("/pedidos/seniasSinRetirar").param("clienteId", "3")
 				.header("Authorization", "Bearer " + vendedorToken))
