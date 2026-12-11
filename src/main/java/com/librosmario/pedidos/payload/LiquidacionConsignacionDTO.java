@@ -11,6 +11,16 @@ public class LiquidacionConsignacionDTO {
 	/** Si el comercio pago en el acto se emite el recibo; si no, el remito de venta queda impago. */
 	private boolean registrarPago;
 	private String medioPago;
+	/** Cuanto paga en el acto, si no es todo: vacio es el neto completo. */
+	private Double montoPago;
+
+	public Double getMontoPago() {
+		return montoPago;
+	}
+
+	public void setMontoPago(Double montoPago) {
+		this.montoPago = montoPago;
+	}
 
 	public Integer getComercioId() {
 		return comercioId;

@@ -39,10 +39,8 @@ import com.librosmario.pedidos.entity.BorradorRemito;
 import com.librosmario.pedidos.payload.BorradorDTO;
 import com.librosmario.pedidos.repository.BorradorRemitoRepository;
 import com.librosmario.pedidos.repository.CatalogoRepository;
-import com.librosmario.pedidos.entity.Recibo;
 import com.librosmario.pedidos.repository.ComercioRepository;
 import com.librosmario.pedidos.repository.CuentaProveedorRepository;
-import com.librosmario.pedidos.repository.ReciboRepository;
 import com.librosmario.pedidos.repository.DistribuidoraRepository;
 import com.librosmario.pedidos.repository.RemitoItemRepository;
 import com.librosmario.pedidos.repository.RemitoRepository;
@@ -64,9 +62,6 @@ public class RemitoService {
 
 	@Autowired
 	ComercioRepository comercioRepository;
-
-	@Autowired
-	ReciboRepository reciboRepository;
 
 	@Autowired
 	CatalogoRepository catalogoRepository;
@@ -397,11 +392,6 @@ public class RemitoService {
 				estadoCuentaConsignacion(comercioId, fechaDesde, fechaHasta));
 	}
 
-	public Recibo findReciboByRemito(Integer remitoId) {
-		return reciboRepository.findByRemitoId(remitoId)
-				.orElseThrow(() -> new ResourceNotFoundException("Recibo", "remito", remitoId));
-	}
-
 	public List<Remito> findByAll(String distribuidora, String observaciones, String fechaDesde, String fechaHasta) {
 		return findByAll(distribuidora, observaciones, fechaDesde, fechaHasta, null);
 	}
@@ -436,7 +426,11 @@ public class RemitoService {
 	 * invisible hasta que alguien ensancha el rango a mano. Esta no tiene ese filtro.
 	 */
 	public List<Remito> findVentasSinPagar() {
-		return repository.findAll(RemitoSpecifications.ventaSinPagar());
+		// El saldo depende de los items y de todos los recibos, asi que se filtra aca en vez de en
+		// la consulta: son pocos remitos de venta, y la regla de "pago" queda en un solo lugar.
+		return repository.findAll(RemitoSpecifications.ventasDeConsignacion()).stream()
+				.filter(r -> !r.isPagado())
+				.collect(java.util.stream.Collectors.toList());
 	}
 
 	/**

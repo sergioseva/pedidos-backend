@@ -1,7 +1,10 @@
 package com.librosmario.pedidos.entity;
 
+import java.util.ArrayList;
 import java.util.Date;
 import java.util.List;
+
+import com.fasterxml.jackson.annotation.JsonProperty;
 
 import jakarta.persistence.CascadeType;
 import jakarta.persistence.Column;
@@ -12,7 +15,7 @@ import jakarta.persistence.Id;
 import jakarta.persistence.JoinColumn;
 import jakarta.persistence.ManyToOne;
 import jakarta.persistence.OneToMany;
-import jakarta.persistence.OneToOne;
+import jakarta.persistence.OrderBy;
 import jakarta.persistence.Table;
 
 @Entity
@@ -83,12 +86,15 @@ public class Remito {
 	private List<RemitoItem> items;
 
 	/**
-	 * Recibo del pago, solo en remitos de venta y solo si el comercio ya pago. Viaja con el
-	 * remito para que la consulta pueda distinguir de un vistazo lo cobrado de lo pendiente:
-	 * sin esto no habria manera de encontrar los remitos impagos para emitirles el recibo.
+	 * Los pagos del comercio, solo en remitos de venta: pueden ser varios, porque el comercio
+	 * paga en partes. Viajan con el remito para que la consulta pueda distinguir lo cobrado de
+	 * lo pendiente: sin esto no habria manera de encontrar lo que se debe para ir a cobrarlo.
+	 * Solo lectura en JSON: los pagos se registran por su endpoint, nunca editando el remito.
 	 */
-	@OneToOne(mappedBy = "rc_remito_re")
-	private Recibo recibo;
+	@OneToMany(mappedBy = "rc_remito_re")
+	@OrderBy("rc_recibo_k ASC")
+	@JsonProperty(access = JsonProperty.Access.READ_ONLY)
+	private List<Recibo> recibos = new ArrayList<>();
 
 	 public String getRe_observaciones() {
 		return re_observaciones;
@@ -141,16 +147,39 @@ public class Remito {
 		this.re_comision = re_comision;
 	}
 
-	public Recibo getRecibo() {
-		return recibo;
+	public List<Recibo> getRecibos() {
+		return recibos;
 	}
-	public void setRecibo(Recibo recibo) {
-		this.recibo = recibo;
+	public void setRecibos(List<Recibo> recibos) {
+		this.recibos = recibos;
 	}
 
-	/** Un remito de venta sin recibo es plata que el comercio todavia debe. */
+	/** Lo que el comercio ya pago de este remito, sumando todos sus recibos. */
+	public double getCobrado() {
+		if (recibos == null) {
+			return 0d;
+		}
+		return redondear(recibos.stream().mapToDouble(r -> r.getRc_monto() == null ? 0d : r.getRc_monto()).sum());
+	}
+
+	/** Lo que el comercio todavia debe de este remito. Nunca negativo. */
+	public double getSaldo() {
+		return Math.max(0d, redondear(getNetoAPagar() - getCobrado()));
+	}
+
+	/**
+	 * Pago cuando los recibos cubren el neto. Con un margen de medio centavo: el neto sale de
+	 * aplicar un porcentaje y casi nunca es un numero redondo.
+	 */
 	public boolean isPagado() {
-		return recibo != null;
+		return getSaldo() < TOLERANCIA_PAGO;
+	}
+
+	/** Medio centavo: por debajo de eso un saldo es redondeo, no deuda. */
+	public static final double TOLERANCIA_PAGO = 0.005;
+
+	private static double redondear(double valor) {
+		return Math.round(valor * 100d) / 100d;
 	}
 
 	/** Lo que el comercio efectivamente paga: total de tapa menos la comision congelada. */

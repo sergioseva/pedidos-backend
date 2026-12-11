@@ -88,7 +88,8 @@ public class LiquidacionConsignacionService {
 			neto = venta.getNetoAPagar();
 			if (liquidacion.isRegistrarPago()) {
 				validarMedioPago(liquidacion.getMedioPago());
-				reciboId = emitirRecibo(venta, neto, liquidacion.getMedioPago()).getRc_recibo_k();
+				double monto = montoAPagar(venta, liquidacion.getMontoPago());
+				reciboId = emitirRecibo(venta, monto, liquidacion.getMedioPago()).getRc_recibo_k();
 			}
 		}
 
@@ -107,19 +108,43 @@ public class LiquidacionConsignacionService {
 				neto);
 	}
 
-	/** Emite el recibo de un remito de venta que quedo impago. */
+	/**
+	 * Registra un pago, total o parcial, de un remito de venta. Sin monto se cobra todo lo que
+	 * queda. El remito se lee bloqueado: dos pagos simultaneos del mismo saldo (un doble clic,
+	 * dos operadores) se validarian los dos contra el saldo viejo y juntos lo pasarian.
+	 */
 	@Transactional
-	public Recibo pagarRemito(Integer remitoId, String medioPago) {
-		Remito remito = remitoRepository.findById(remitoId)
+	public Recibo pagarRemito(Integer remitoId, String medioPago, Double monto) {
+		Remito remito = remitoRepository.findParaCobrar(remitoId)
 				.orElseThrow(() -> new ResourceNotFoundException("Remito", "id", remitoId));
 		if (!Remito.TIPO_VENTA_CONSIGNACION.equals(remito.getRe_tipo())) {
 			throw new BadRequestException("Solo se puede pagar un remito de venta de consignacion");
 		}
-		if (reciboRepository.findByRemitoId(remitoId).isPresent()) {
-			throw new BadRequestException("El remito ya tiene un recibo emitido");
+		if (remito.isPagado()) {
+			throw new BadRequestException("El remito ya esta pago");
 		}
 		validarMedioPago(medioPago);
-		return emitirRecibo(remito, remito.getNetoAPagar(), medioPago);
+		return emitirRecibo(remito, montoAPagar(remito, monto), medioPago);
+	}
+
+	/**
+	 * Cuanto se cobra: lo indicado, o todo el saldo si no se indico nada. Un pago no puede ser
+	 * cero ni pasarse de lo que se debe: el exceso no tendria a que remito imputarse.
+	 */
+	private double montoAPagar(Remito remito, Double monto) {
+		double saldo = remito.getSaldo();
+		if (monto == null) {
+			return saldo;
+		}
+		double redondeado = Math.round(monto * 100d) / 100d;
+		if (redondeado <= 0d) {
+			throw new BadRequestException("El monto del pago tiene que ser mayor que cero");
+		}
+		if (redondeado > saldo + Remito.TOLERANCIA_PAGO) {
+			throw new BadRequestException(String.format(
+					"El pago de $ %.2f supera lo que se debe del remito ($ %.2f)", redondeado, saldo));
+		}
+		return Math.min(redondeado, saldo);
 	}
 
 	/**
@@ -140,8 +165,11 @@ public class LiquidacionConsignacionService {
 		recibo.setRc_medio_pago(medioPago);
 		recibo = reciboRepository.save(recibo);
 		// Los dos lados de la asociacion se sincronizan a mano: guardar solo el dueño deja al
-		// remito ya cargado en la sesion creyendose impago hasta que alguien lo recargue.
-		remito.setRecibo(recibo);
+		// remito ya cargado en la sesion sin este pago hasta que alguien lo recargue.
+		if (remito.getRecibos() == null) {
+			remito.setRecibos(new ArrayList<>());
+		}
+		remito.getRecibos().add(recibo);
 		return recibo;
 	}
 

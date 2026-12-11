@@ -12,7 +12,6 @@ import org.springframework.data.jpa.domain.Specification;
 
 import com.librosmario.pedidos.entity.Comercio;
 import com.librosmario.pedidos.entity.Distribuidora;
-import com.librosmario.pedidos.entity.Recibo;
 import com.librosmario.pedidos.entity.Remito;
 import com.librosmario.pedidos.entity.RemitoItem;
 
@@ -79,24 +78,19 @@ public final class RemitoSpecifications {
 	}
 
 	/**
-	 * Remitos de venta sin recibo, sin ningun filtro de fecha: una venta vieja sin cobrar tiene
-	 * que poder encontrarse sin tener que adivinar o ensanchar el periodo de busqueda.
-	 *
-	 * LEFT JOIN a proposito: un INNER JOIN solo trae remitos que SI tienen recibo, justo lo
-	 * contrario de lo que se busca.
+	 * Todos los remitos de venta, sin ningun filtro de fecha: una venta vieja sin cobrar tiene
+	 * que poder encontrarse sin tener que adivinar o ensanchar el periodo de busqueda. Cuales
+	 * se deben lo decide RemitoService: con pagos parciales, tener recibo ya no es estar pago.
 	 *
 	 * El orden se fija aca, por `re_fecha` ascendente, para que la deuda mas vieja aparezca
 	 * primero. No se puede pedir con un {@code Sort} comun: Spring Data interpreta el guion bajo
 	 * del nombre del campo como separador de propiedad anidada y busca una propiedad "re" que no
 	 * existe.
 	 */
-	public static Specification<Remito> ventaSinPagar() {
+	public static Specification<Remito> ventasDeConsignacion() {
 		return (root, query, builder) -> {
-			Join<Remito, Recibo> reciboJoin = root.join("recibo", JoinType.LEFT);
 			query.orderBy(builder.asc(root.get("re_fecha")));
-			return builder.and(
-					builder.equal(root.get("re_tipo"), Remito.TIPO_VENTA_CONSIGNACION),
-					builder.isNull(reciboJoin.get("rc_recibo_k")));
+			return builder.equal(root.get("re_tipo"), Remito.TIPO_VENTA_CONSIGNACION);
 		};
 	}
 

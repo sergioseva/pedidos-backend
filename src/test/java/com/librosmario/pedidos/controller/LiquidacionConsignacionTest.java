@@ -522,7 +522,7 @@ public class LiquidacionConsignacionTest {
 
 		mockMvc.perform(get("/remitos/" + ventaId).header("Authorization", "Bearer " + token))
 				.andExpect(jsonPath("$.pagado").value(false))
-				.andExpect(jsonPath("$.recibo").doesNotExist());
+				.andExpect(jsonPath("$.recibos").isEmpty());
 
 		mockMvc.perform(post("/remitos/" + ventaId + "/recibo")
 				.header("Authorization", "Bearer " + token).param("medioPago", "EFECTIVO"))
@@ -530,8 +530,9 @@ public class LiquidacionConsignacionTest {
 
 		mockMvc.perform(get("/remitos/" + ventaId).header("Authorization", "Bearer " + token))
 				.andExpect(jsonPath("$.pagado").value(true))
-				.andExpect(jsonPath("$.recibo.rc_medio_pago").value("EFECTIVO"))
-				.andExpect(jsonPath("$.recibo.rc_monto").value(2400.0));
+				.andExpect(jsonPath("$.recibos[0].rc_medio_pago").value("EFECTIVO"))
+				.andExpect(jsonPath("$.recibos[0].rc_monto").value(2400.0))
+				.andExpect(jsonPath("$.saldo").value(0.0));
 	}
 
 	/** Los remitos de entrega y retiro no son cobrables, asi que nunca figuran como impagos. */
@@ -544,7 +545,7 @@ public class LiquidacionConsignacionTest {
 				.param("parametro", "")
 				.param("tipo", "RETIRO"))
 				.andExpect(status().isOk())
-				.andExpect(jsonPath("$[0].recibo").doesNotExist());
+				.andExpect(jsonPath("$[0].recibos").isEmpty());
 	}
 
 	@Test
@@ -573,6 +574,120 @@ public class LiquidacionConsignacionTest {
 		mockMvc.perform(post("/remitos/" + remitoVentaId + "/recibo")
 				.header("Authorization", "Bearer " + token).param("medioPago", "EFECTIVO"))
 				.andExpect(status().isBadRequest());
+	}
+
+	// --- Pagos parciales ---
+
+	private String ventaSinPagar(int vendidos) throws Exception {
+		String respuesta = liquidar(linea(vendidos, 0)).andReturn().getResponse().getContentAsString();
+		return respuesta.replaceAll(".*\"remitoVentaId\":(\\d+).*", "$1");
+	}
+
+	private org.springframework.test.web.servlet.ResultActions pagar(String remitoId, String monto)
+			throws Exception {
+		return mockMvc.perform(post("/remitos/" + remitoId + "/recibo")
+				.header("Authorization", "Bearer " + token)
+				.param("medioPago", "EFECTIVO").param("monto", monto));
+	}
+
+	/** El comercio deposita lo que puede: el remito queda con saldo y sigue debiendo. */
+	@Test
+	void unPagoParcialDejaSaldo() throws Exception {
+		String ventaId = ventaSinPagar(5); // neto 4000
+
+		pagar(ventaId, "1500").andExpect(status().isCreated())
+				.andExpect(jsonPath("$.rc_monto").value(1500.0));
+
+		mockMvc.perform(get("/remitos/" + ventaId).header("Authorization", "Bearer " + token))
+				.andExpect(jsonPath("$.pagado").value(false))
+				.andExpect(jsonPath("$.cobrado").value(1500.0))
+				.andExpect(jsonPath("$.saldo").value(2500.0));
+	}
+
+	@Test
+	void variosPagosParcialesCompletanElRemito() throws Exception {
+		String ventaId = ventaSinPagar(5);
+
+		pagar(ventaId, "1500").andExpect(status().isCreated());
+		pagar(ventaId, "2500").andExpect(status().isCreated());
+
+		mockMvc.perform(get("/remitos/" + ventaId).header("Authorization", "Bearer " + token))
+				.andExpect(jsonPath("$.pagado").value(true))
+				.andExpect(jsonPath("$.recibos.length()").value(2))
+				.andExpect(jsonPath("$.saldo").value(0.0));
+
+		pagar(ventaId, "1").andExpect(status().isBadRequest());
+	}
+
+	/** Sin monto se cobra lo que queda, no el total del remito otra vez. */
+	@Test
+	void pagarSinMontoCobraElSaldo() throws Exception {
+		String ventaId = ventaSinPagar(5);
+		pagar(ventaId, "1000").andExpect(status().isCreated());
+
+		mockMvc.perform(post("/remitos/" + ventaId + "/recibo")
+				.header("Authorization", "Bearer " + token).param("medioPago", "EFECTIVO"))
+				.andExpect(status().isCreated())
+				.andExpect(jsonPath("$.rc_monto").value(3000.0));
+	}
+
+	@Test
+	void unPagoNoPuedePasarseDelSaldo() throws Exception {
+		String ventaId = ventaSinPagar(5);
+		pagar(ventaId, "3000").andExpect(status().isCreated());
+		pagar(ventaId, "1000.01").andExpect(status().isBadRequest());
+	}
+
+	@Test
+	void unPagoTieneQueSerMayorQueCero() throws Exception {
+		String ventaId = ventaSinPagar(5);
+		pagar(ventaId, "0").andExpect(status().isBadRequest());
+		pagar(ventaId, "-100").andExpect(status().isBadRequest());
+	}
+
+	/** Una venta pagada en parte se sigue debiendo, asi que tiene que seguir apareciendo. */
+	@Test
+	void unaVentaPagadaEnParteSigueEntreLasImpagas() throws Exception {
+		String ventaId = ventaSinPagar(5);
+		pagar(ventaId, "1000").andExpect(status().isCreated());
+
+		mockMvc.perform(get("/remitos/consignacion/impagos").header("Authorization", "Bearer " + token))
+				.andExpect(jsonPath("$[?(@.re_remito_k == " + ventaId + ")]").isNotEmpty());
+
+		pagar(ventaId, "3000").andExpect(status().isCreated());
+
+		mockMvc.perform(get("/remitos/consignacion/impagos").header("Authorization", "Bearer " + token))
+				.andExpect(jsonPath("$[?(@.re_remito_k == " + ventaId + ")]").isEmpty());
+	}
+
+	@Test
+	void liquidarConPagoParcial() throws Exception {
+		String respuesta = liquidar("{\"comercioId\":1,\"registrarPago\":true,\"medioPago\":\"EFECTIVO\","
+				+ "\"montoPago\":1000,\"lineas\":[{"
+				+ "\"isbn\":\"978-1234567890\",\"nombreLibro\":\"El Principito\",\"precio\":1000.0,"
+				+ "\"cantidadVendida\":5,\"cantidadDevuelta\":0}]}")
+				.andExpect(status().isCreated())
+				.andExpect(jsonPath("$.reciboId").isNumber())
+				.andReturn().getResponse().getContentAsString();
+		String ventaId = respuesta.replaceAll(".*\"remitoVentaId\":(\\d+).*", "$1");
+
+		mockMvc.perform(get("/remitos/" + ventaId).header("Authorization", "Bearer " + token))
+				.andExpect(jsonPath("$.cobrado").value(1000.0))
+				.andExpect(jsonPath("$.saldo").value(3000.0));
+	}
+
+	/** Todo o nada: un pago que se pasa del neto no deja emitida la liquidacion sin su pago. */
+	@Test
+	void liquidarConPagoMayorAlNetoNoEmiteNada() throws Exception {
+		liquidar("{\"comercioId\":1,\"registrarPago\":true,\"medioPago\":\"EFECTIVO\","
+				+ "\"montoPago\":99999,\"lineas\":[{"
+				+ "\"isbn\":\"978-1234567890\",\"nombreLibro\":\"El Principito\",\"precio\":1000.0,"
+				+ "\"cantidadVendida\":5,\"cantidadDevuelta\":0}]}")
+				.andExpect(status().isBadRequest());
+
+		mockMvc.perform(get("/remitos/consignacion/estadocuenta")
+				.header("Authorization", "Bearer " + token).param("comercioId", "1"))
+				.andExpect(jsonPath("$[?(@.nombreLibro == 'El Principito')].cantidad").value(5));
 	}
 
 	/** Un remito de devolucion a distribuidora no es cobrable. */

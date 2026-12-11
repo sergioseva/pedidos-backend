@@ -20,6 +20,8 @@ public class VentaConsignacionDTO {
 	private final Date fecha;
 	private final String comercio;
 	private final boolean pagado;
+	/** Lo que el comercio ya pago: con pagos parciales, puede haber algo cobrado sin estar pago. */
+	private final double cobrado;
 	private final List<Item> items = new ArrayList<>();
 	private double total;
 
@@ -28,7 +30,8 @@ public class VentaConsignacionDTO {
 		this.fecha = primero.getRi_remito_re().getRe_fecha();
 		this.comercio = primero.getRi_remito_re().getRe_comercio_cm() == null ? null
 				: primero.getRi_remito_re().getRe_comercio_cm().getDescripcion();
-		this.pagado = primero.getRi_remito_re().getRecibo() != null;
+		this.pagado = primero.getRi_remito_re().isPagado();
+		this.cobrado = primero.getRi_remito_re().getCobrado();
 	}
 
 	public void agregar(RemitoItem item, boolean contable) {
@@ -51,6 +54,10 @@ public class VentaConsignacionDTO {
 
 	public boolean isPagado() {
 		return pagado;
+	}
+
+	public double getCobrado() {
+		return cobrado;
 	}
 
 	public List<Item> getItems() {

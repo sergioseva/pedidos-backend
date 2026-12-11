@@ -110,17 +110,15 @@ public class RemitoController {
 		return new ResponseEntity<>(liquidacionService.liquidar(liquidacion), HttpStatus.CREATED);
 	}
 
-	/** Emite el recibo de un remito de venta a un comercio que habia quedado impago. */
+	/**
+	 * Registra un pago del comercio contra un remito de venta, con su recibo. Puede ser parcial:
+	 * sin monto se cobra todo lo que queda. Los recibos emitidos viajan en el remito (`recibos`).
+	 */
 	@PostMapping(value = "/remitos/{id}/recibo")
 	public ResponseEntity<Recibo> pagarRemito(@PathVariable Integer id,
-			@Param("medioPago") String medioPago) {
-		Recibo recibo = liquidacionService.pagarRemito(id, medioPago);
+			@Param("medioPago") String medioPago, @Param("monto") Double monto) {
+		Recibo recibo = liquidacionService.pagarRemito(id, medioPago, monto);
 		return new ResponseEntity<>(recibo, HttpStatus.CREATED);
-	}
-
-	@GetMapping(value = "/remitos/{id}/recibo")
-	public ResponseEntity<Recibo> getRecibo(@PathVariable Integer id) {
-		return ResponseEntity.ok(service.findReciboByRemito(id));
 	}
 
 	// --- Borrador del remito en curso ---

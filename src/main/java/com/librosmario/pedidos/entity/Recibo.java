@@ -11,15 +11,15 @@ import jakarta.persistence.GeneratedValue;
 import jakarta.persistence.GenerationType;
 import jakarta.persistence.Id;
 import jakarta.persistence.JoinColumn;
-import jakarta.persistence.OneToOne;
+import jakarta.persistence.ManyToOne;
 import jakarta.persistence.Table;
 
 /**
- * Constancia de que el comercio pago un remito de venta de consignacion.
+ * Constancia de un pago de un comercio contra un remito de venta de consignacion.
  *
- * Es opcional: el remito de venta se emite igual y el recibo se agrega cuando el comercio paga,
- * que puede ser en el momento o mas tarde. Un remito tiene a lo sumo un recibo -- no hay pagos
- * parciales, un remito esta pago o no lo esta.
+ * Es opcional: el remito de venta se emite igual y los recibos se agregan cuando el comercio
+ * paga, en el momento o mas tarde. Los pagos pueden ser parciales -- el comercio deposita lo que
+ * puede --, asi que un remito tiene cero o mas recibos y esta pago cuando suman su neto.
  */
 @Entity
 @Table(name="rc_recibo")
@@ -31,7 +31,7 @@ public class Recibo {
 	private Integer rc_recibo_k;
 
 	@JsonIgnore
-	@OneToOne(cascade= {CascadeType.PERSIST, CascadeType.MERGE,
+	@ManyToOne(cascade= {CascadeType.PERSIST, CascadeType.MERGE,
 			CascadeType.DETACH, CascadeType.REFRESH})
 	@JoinColumn(name="rc_remito_re")
 	private Remito rc_remito_re;

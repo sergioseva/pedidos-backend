@@ -74,7 +74,7 @@ exception/    → Custom exceptions with @ControllerAdvice handlers
 - `/remitos/` — Remitos (returns to distributors and consignment movements)
 - `/remitos/consignacion/estadocuenta` — Outstanding consignment balance per shop and title
 - `/remitos/consignacion/liquidar` — Settle a shop's account
-- `/remitos/{id}/recibo` — Issue or read the payment receipt of a sale remito
+- `/remitos/{id}/recibo` — Register a payment (full or partial, `monto` optional) of a sale remito
 - `/comercios/` — Consignment points of sale
 - `/ventas/` — Counter sales
 - `/api/user/me` — Current user info
@@ -94,7 +94,7 @@ Pedido (1) ──OneToOne──── (1) Cliente
 Remito ──OneToMany── (*) RemitoItem ──ManyToOne── Catalogo
    ├──ManyToOne── Distribuidora   (re_tipo = DEVOLUCION)
    ├──ManyToOne── Comercio        (re_tipo = CONSIGNACION | RETIRO | VENTA_CONSIGNACION)
-   └──OneToOne ── Recibo          (only on VENTA_CONSIGNACION, optional)
+   └──OneToMany ── Recibo         (only on VENTA_CONSIGNACION, zero or more payments)
 
 Venta ──OneToMany── (*) VentaItem
 
@@ -134,7 +134,7 @@ That signed aggregation is `RemitoItemRepository.estadoCuentaConsignacion`, whos
 
 `Comercio.cm_comision` is the shop's cut (0-100). **Every new field on `Comercio` must also be copied in `ComercioService.update`** — the service predates the column and silently dropped it, so the form saved without complaint and every shop stayed at no commission, quietly billing cover price. The commission is copied onto `re_comision` at settlement time and `Recibo.rc_monto` is frozen likewise: renegotiating a percentage must never rewrite the money on an already-signed document.
 
-A sale remito has at most one recibo (`uk_rc_remito`); payment is optional and can be issued later via `POST /remitos/{id}/recibo`. `Remito.recibo` is mapped as the inverse side so every remito carries its payment state (`pagado`) — that is what makes unpaid sales findable at all. `emitirRecibo` sets **both sides** of the association by hand: saving only the owning side leaves an already-loaded remito reporting itself unpaid.
+Payments can be **partial**: shops deposit whatever they can, so a sale remito has zero or more recibos (V30 dropped the one-recibo unique key, whatever it was named — `uk_rc_remito` from V6 or Hibernate's `UK…`). Payment is optional at settlement (`montoPago`, empty = the whole net) and later via `POST /remitos/{id}/recibo?medioPago=&monto=` (no `monto` = whatever is still owed). `Remito.recibos` is the inverse side and every remito carries `cobrado`, `saldo` and `pagado` (saldo under half a cent — the net comes from a percentage and is rarely round); that is what makes unpaid sales findable at all, and `/remitos/consignacion/impagos` filters on `isPagado()` in Java, so a partly paid sale keeps showing up. A payment must be > 0 and ≤ the saldo; the remito is read with a pessimistic lock so two simultaneous payments cannot both pass against the old saldo. `emitirRecibo` adds the recibo to **both sides** by hand: saving only the owning side leaves an already-loaded remito without the payment. Each recibo is its own signed document; Caja and Cierre already summed recibos by `rc_fecha`, so partial payments land on the day they came in.
 
 Consignment sales deliberately do **not** touch `ve_venta` — the Ventas section stays the till. They are still *listed* in Consulta de Ventas (`GET /ventas/consignacion`, `VentaConsignacionService`), built from the `VENTA_CONSIGNACION` remitos, same access rule as the rest of that screen, and never added to its totals.
 
@@ -153,7 +153,7 @@ The balance query orders by `TRIM(ri_nombre_libro)`: a good part of the catalog 
 - **Schema management**: `spring.jpa.hibernate.ddl-auto=update` plus **Flyway** migrations in `src/main/resources/db/migration` for what `ddl-auto` cannot do (type changes, backfills, drops)
 - **Manual schema additions**: `script_db.sql` (batch stats table, initial roles, PedidoItem column additions)
 
-Migrations to date: V2 catalog code column type · V3 Spring Batch v4→v5 tables · V4 PedidoDistribuidora join table → direct FK · V5 consignment remitos (`cm_comercio`, `re_tipo`, `re_comercio_cm`) · V6 settlement (`cm_comision`, `re_comision`, `rc_recibo`).
+Migrations to date: V2 catalog code column type · V3 Spring Batch v4→v5 tables · V4 PedidoDistribuidora join table → direct FK · V5 consignment remitos (`cm_comercio`, `re_tipo`, `re_comercio_cm`) · V6 settlement (`cm_comision`, `re_comision`, `rc_recibo`) · … · V30 partial payments (drops the one-recibo-per-remito unique key).
 
 Two rules that cost real debugging time:
 

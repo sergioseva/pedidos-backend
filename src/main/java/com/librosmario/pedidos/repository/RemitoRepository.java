@@ -2,9 +2,13 @@ package com.librosmario.pedidos.repository;
 
 import java.util.Date;
 import java.util.List;
+import java.util.Optional;
+
+import jakarta.persistence.LockModeType;
 
 import org.springframework.data.jpa.repository.JpaRepository;
 import org.springframework.data.jpa.repository.JpaSpecificationExecutor;
+import org.springframework.data.jpa.repository.Lock;
 import org.springframework.data.jpa.repository.Query;
 import org.springframework.data.repository.query.Param;
 import org.springframework.data.rest.core.annotation.RepositoryRestResource;
@@ -13,6 +17,12 @@ import com.librosmario.pedidos.entity.Remito;
 
 @RepositoryRestResource(exported = false)
 public interface RemitoRepository extends JpaRepository<Remito, Integer>, JpaSpecificationExecutor<Remito> {
+
+	/** El remito bloqueado para registrar un pago: ver LiquidacionConsignacionService.pagarRemito. */
+	@Lock(LockModeType.PESSIMISTIC_WRITE)
+	@Query("SELECT r FROM Remito r WHERE r.re_remito_k = :id")
+	Optional<Remito> findParaCobrar(@Param("id") Integer id);
+
 
 	/**
 	 * Remitos de un tipo dentro de un rango de fechas, con sus items ya traidos: lo usa el
