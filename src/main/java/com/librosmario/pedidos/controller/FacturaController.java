@@ -65,7 +65,8 @@ public class FacturaController {
 
 	@PostMapping(value = "/facturas/{id}/pagar")
 	public ResponseEntity<Void> marcarPagada(@PathVariable Integer id, @RequestParam String fechaPago,
-			@RequestParam String medioPago) {
+			@RequestParam(required = false) String medioPago) {
+		// Sin medio solo vale si las notas de credito saldan la factura (ver FacturaService.marcarPagada).
 		service.marcarPagada(id, fechaPago, medioPago);
 		return ResponseEntity.noContent().build();
 	}
@@ -74,6 +75,15 @@ public class FacturaController {
 	@PostMapping(value = "/facturas/{id}/aplicar")
 	public ResponseEntity<Factura> aplicarNotaCredito(@PathVariable Integer id, @RequestParam Integer facturaId) {
 		return ResponseEntity.ok(service.aplicarNotaCredito(id, facturaId));
+	}
+
+	/**
+	 * Carga una nota de credito ya aplicada a la factura (id): numero, fecha y monto vienen en el
+	 * cuerpo; tipo y cuenta salen de la factura.
+	 */
+	@PostMapping(value = "/facturas/{id}/notacredito")
+	public ResponseEntity<Factura> crearNotaCredito(@PathVariable Integer id, @RequestBody FacturaRequestDTO dto) {
+		return ResponseEntity.status(HttpStatus.CREATED).body(service.crearNotaCredito(id, dto));
 	}
 
 	/** Deja la nota de credito (id) sin aplicar: la factura vuelve a su monto completo. */

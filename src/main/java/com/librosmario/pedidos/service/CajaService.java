@@ -244,6 +244,10 @@ public class CajaService {
 			// Lo que salio de verdad: el monto menos las notas de credito descontadas de este pago.
 			List<Factura> notas = notasPorFactura.getOrDefault(factura.getId(), List.of());
 			double descuento = notas.stream().mapToDouble(nc -> nz(nc.getMonto())).sum();
+			if (factura.getMedioPago() == null) {
+				// Saldada con notas de credito: no salio plata de ninguna cuenta.
+				continue;
+			}
 			String descripcion = "Pago factura " + factura.getNumero() + " - " + destinatario
 					+ (notas.isEmpty() ? "" : " (descuenta nota de credito "
 							+ notas.stream().map(Factura::getNumero).collect(Collectors.joining(", ")) + ")");

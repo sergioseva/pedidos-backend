@@ -328,6 +328,41 @@ public class CajaControllerTest {
 				.andExpect(jsonPath("$[0].descripcion").value(org.hamcrest.Matchers.containsString("NC-CAJA")));
 	}
 
+	/** Saldada con notas de credito: no salio plata, Caja no la muestra ni la resta. */
+	@Test
+	void unaFacturaSaldadaConNotasNoApareceEnCaja() throws Exception {
+		String hoy = LocalDate.now().toString();
+		String f = mockMvc.perform(post("/facturas")
+				.header("Authorization", "Bearer " + token)
+				.contentType(MediaType.APPLICATION_JSON)
+				.content("{\"tipo\":\"COMPRA\",\"cuentaProveedorId\":1,\"numero\":\"FC-CAJA-SALDADA\","
+						+ "\"fecha\":\"" + hoy + "\",\"monto\":400.0}"))
+				.andReturn().getResponse().getContentAsString();
+		int facturaId = ((Number) JsonPath.read(f, "$.id")).intValue();
+		String nc = mockMvc.perform(post("/facturas")
+				.header("Authorization", "Bearer " + token)
+				.contentType(MediaType.APPLICATION_JSON)
+				.content("{\"tipo\":\"COMPRA\",\"cuentaProveedorId\":1,\"numero\":\"NC-CAJA-SALDA\","
+						+ "\"fecha\":\"" + hoy + "\",\"monto\":400.0,\"notaCredito\":true}"))
+				.andReturn().getResponse().getContentAsString();
+		int notaId = ((Number) JsonPath.read(nc, "$.id")).intValue();
+		mockMvc.perform(post("/facturas/" + notaId + "/aplicar")
+				.header("Authorization", "Bearer " + token).param("facturaId", String.valueOf(facturaId)))
+				.andExpect(status().isOk());
+		mockMvc.perform(post("/facturas/" + facturaId + "/pagar")
+				.header("Authorization", "Bearer " + token).param("fechaPago", hoy))
+				.andExpect(status().isNoContent());
+
+		mockMvc.perform(get("/caja/resumen")
+				.header("Authorization", "Bearer " + token)
+				.param("fechaDesde", hoy).param("fechaHasta", hoy))
+				.andExpect(jsonPath("$[?(@.medioPago == 'EFECTIVO')].facturas").value(0.0));
+		mockMvc.perform(get("/caja/detalle")
+				.header("Authorization", "Bearer " + token)
+				.param("fechaDesde", hoy).param("fechaHasta", hoy))
+				.andExpect(jsonPath("$.length()").value(0));
+	}
+
 	private int crearGasto(String fecha, String medioPago, double monto) throws Exception {
 		String g = mockMvc.perform(post("/gastos")
 				.header("Authorization", "Bearer " + token)
