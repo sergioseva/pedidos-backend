@@ -910,6 +910,53 @@ public class FacturaControllerTest {
 	}
 
 	/**
+	 * Si las notas de credito cubren toda la factura no sale plata: se marca pagada sin medio,
+	 * sin gasto de mercaderia, y ya no se le puede sacar una nota (quedaria plata pagada que no
+	 * sale de ninguna cuenta).
+	 */
+	@Test
+	void unaFacturaSaldadaConNotasSePagaSinMedio() throws Exception {
+		int facturaId = crear(facturaDeCompra(1, "FC-SALDADA", 500.0));
+		int notaId = notaDeCredito(1, "NC-SALDA", 500.0);
+		int otraId = crear(facturaDeCompra(1, "FC-OTRA", 900.0));
+		mockMvc.perform(post("/facturas/" + notaId + "/aplicar")
+				.header("Authorization", "Bearer " + token).param("facturaId", String.valueOf(facturaId)))
+				.andExpect(status().isOk());
+
+		mockMvc.perform(post("/facturas/" + facturaId + "/pagar")
+				.header("Authorization", "Bearer " + token).param("fechaPago", "2026-01-10"))
+				.andExpect(status().isNoContent());
+
+		mockMvc.perform(get("/facturas/" + facturaId).header("Authorization", "Bearer " + token))
+				.andExpect(jsonPath("$.pagada").value(true))
+				.andExpect(jsonPath("$.medioPago").doesNotExist())
+				.andExpect(jsonPath("$.montoAPagar").value(0.0));
+		mockMvc.perform(get("/gastos")
+				.header("Authorization", "Bearer " + token).param("categoria", "MERCADERIA"))
+				.andExpect(jsonPath("$.length()").value(0));
+
+		mockMvc.perform(delete("/facturas/" + notaId + "/aplicar").header("Authorization", "Bearer " + token))
+				.andExpect(status().isBadRequest());
+		mockMvc.perform(post("/facturas/" + notaId + "/aplicar")
+				.header("Authorization", "Bearer " + token).param("facturaId", String.valueOf(otraId)))
+				.andExpect(status().isBadRequest());
+	}
+
+	/** Con algo por pagar, el medio sigue siendo obligatorio. */
+	@Test
+	void conSaldoAPagarElMedioSigueSiendoObligatorio() throws Exception {
+		int facturaId = crear(facturaDeCompra(1, "FC-CON-SALDO", 500.0));
+		int notaId = notaDeCredito(1, "NC-PARCIAL", 200.0);
+		mockMvc.perform(post("/facturas/" + notaId + "/aplicar")
+				.header("Authorization", "Bearer " + token).param("facturaId", String.valueOf(facturaId)))
+				.andExpect(status().isOk());
+
+		mockMvc.perform(post("/facturas/" + facturaId + "/pagar")
+				.header("Authorization", "Bearer " + token).param("fechaPago", "2026-01-10"))
+				.andExpect(status().isBadRequest());
+	}
+
+	/**
 	 * El reclamo: la nota de credito se descontaba del pago en efectivo, pero Caja restaba el
 	 * monto completo de la factura. Aplicada a la factura, esta pasa a pagar la diferencia.
 	 */

@@ -65,7 +65,8 @@ public class FacturaController {
 
 	@PostMapping(value = "/facturas/{id}/pagar")
 	public ResponseEntity<Void> marcarPagada(@PathVariable Integer id, @RequestParam String fechaPago,
-			@RequestParam String medioPago) {
+			@RequestParam(required = false) String medioPago) {
+		// Sin medio solo vale si las notas de credito saldan la factura (ver FacturaService.marcarPagada).
 		service.marcarPagada(id, fechaPago, medioPago);
 		return ResponseEntity.noContent().build();
 	}

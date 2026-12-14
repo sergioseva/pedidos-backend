@@ -256,20 +256,24 @@ public class FacturaService {
 		if (fecha == null) {
 			throw new BadRequestException("Falta la fecha de pago");
 		}
-		if (medioPago == null || !MedioPago.VALORES.contains(medioPago)) {
+		double aPagar = redondear(nz(factura.getMonto()) - descuentoDe(id, null));
+		// Saldada del todo con notas de credito: no sale plata, asi que no hay medio que pedir ni
+		// nada que descontar de Caja o registrar como gasto. Queda pagada sin medio.
+		boolean saldadaConNotas = aPagar <= TOLERANCIA;
+		if (!saldadaConNotas && (medioPago == null || !MedioPago.VALORES.contains(medioPago))) {
 			throw new BadRequestException("Medio de pago invalido: " + medioPago);
 		}
 		factura.setPagada(true);
 		factura.setFechaPago(fecha);
-		factura.setMedioPago(medioPago);
+		factura.setMedioPago(saldadaConNotas ? null : medioPago);
 		repository.save(factura);
 
-		if (Factura.TIPO_COMPRA.equals(factura.getTipo())) {
+		if (Factura.TIPO_COMPRA.equals(factura.getTipo()) && !saldadaConNotas) {
 			Gasto gasto = new Gasto();
 			gasto.setFecha(fecha);
 			gasto.setCategoria(Gasto.CATEGORIA_MERCADERIA);
 			// Lo que de verdad se pago: las notas de credito aplicadas bajan el costo de la mercaderia.
-			gasto.setMonto(redondear(nz(factura.getMonto()) - descuentoDe(id, null)));
+			gasto.setMonto(aPagar);
 			gasto.setDetalle("Factura " + factura.getNumero() + " - " + descripcionCuenta(factura.getCuentaProveedor()));
 			// Sin medio propio a proposito: el pago ya sale de Caja como factura pagada (ver Gasto.facturaId).
 			gasto.setFacturaId(factura.getId());
@@ -308,6 +312,9 @@ public class FacturaService {
 			throw new BadRequestException("Las notas de credito no pueden superar el monto de la factura");
 		}
 		Integer anterior = nota.getAplicadaAFacturaId();
+		if (anterior != null && !anterior.equals(facturaId)) {
+			validarQueSePuedeQuitarDe(anterior);
+		}
 		nota.setAplicadaAFacturaId(facturaId);
 		nota.setAplicada(true);
 		repository.save(nota);
@@ -327,6 +334,9 @@ public class FacturaService {
 			throw new BadRequestException("Solo una nota de credito se puede quitar de una factura");
 		}
 		Integer anterior = nota.getAplicadaAFacturaId();
+		if (anterior != null) {
+			validarQueSePuedeQuitarDe(anterior);
+		}
 		nota.setAplicadaAFacturaId(null);
 		nota.setAplicada(false);
 		repository.save(nota);
@@ -335,6 +345,18 @@ public class FacturaService {
 		}
 		logger.info("Nota de credito '{}' quitada de la factura '{}'", notaId, anterior);
 		return nota;
+	}
+
+	/**
+	 * Una factura saldada con notas de credito quedo pagada sin medio: si perdiera una nota,
+	 * habria plata pagada que no sale de ninguna cuenta de Caja.
+	 */
+	private void validarQueSePuedeQuitarDe(Integer facturaId) {
+		Factura factura = buscarPorId(facturaId);
+		if (factura.isPagada() && factura.getMedioPago() == null) {
+			throw new BadRequestException("La factura " + factura.getNumero()
+					+ " se saldo con sus notas de credito, sin pago: no se le puede quitar una nota");
+		}
 	}
 
 	/**
