@@ -2,6 +2,7 @@ package com.librosmario.pedidos.repository;
 
 import java.util.Date;
 import java.util.List;
+import java.util.Optional;
 
 import org.springframework.data.jpa.repository.JpaRepository;
 import org.springframework.data.jpa.repository.Query;
@@ -53,4 +54,7 @@ public interface GastoRepository extends JpaRepository<Gasto, Integer> {
 	@Query("SELECT coalesce(sum(g.monto), 0D) FROM Gasto g"
 			+ " WHERE g.facturaId IS NULL AND g.medioPago IS NULL AND g.fecha >= :desde AND g.fecha <= :hasta")
 	Double totalManualSinMedio(@Param("desde") Date desde, @Param("hasta") Date hasta);
+
+	/** El gasto de mercaderia que genero el pago de una factura de COMPRA, si ya se pago. */
+	Optional<Gasto> findFirstByFacturaId(Integer facturaId);
 }

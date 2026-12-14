@@ -70,10 +70,16 @@ public class FacturaController {
 		return ResponseEntity.noContent().build();
 	}
 
-	/** Aclara si una nota de credito ya se uso para cubrir parte de un pago real. */
-	@PostMapping(value = "/facturas/{id}/aplicada")
-	public ResponseEntity<Factura> marcarAplicada(@PathVariable Integer id, @RequestParam boolean aplicada) {
-		return ResponseEntity.ok(service.marcarAplicada(id, aplicada));
+	/** Descuenta una nota de credito (id) del pago de una factura de la misma cuenta. */
+	@PostMapping(value = "/facturas/{id}/aplicar")
+	public ResponseEntity<Factura> aplicarNotaCredito(@PathVariable Integer id, @RequestParam Integer facturaId) {
+		return ResponseEntity.ok(service.aplicarNotaCredito(id, facturaId));
+	}
+
+	/** Deja la nota de credito (id) sin aplicar: la factura vuelve a su monto completo. */
+	@DeleteMapping(value = "/facturas/{id}/aplicar")
+	public ResponseEntity<Factura> quitarNotaCredito(@PathVariable Integer id) {
+		return ResponseEntity.ok(service.quitarNotaCredito(id));
 	}
 
 	/** Lo vendido de una cuenta de proveedor que todavia no se asigno a ninguna factura. */

@@ -55,13 +55,67 @@ public class FacturaService {
 	@Autowired
 	GastoRepository gastoRepository;
 
+	/** Margen para comparar montos en pesos con centavos que vienen de sumas de Double. */
+	private static final double TOLERANCIA = 0.005;
+
+	@Transactional(readOnly = true)
 	public List<Factura> buscar(String tipo, Integer cuentaProveedorId, Integer distribuidoraId) {
-		return repository.buscar(tipo, cuentaProveedorId, distribuidoraId);
+		return completarNotasCredito(repository.buscar(tipo, cuentaProveedorId, distribuidoraId));
 	}
 
+	@Transactional(readOnly = true)
 	public Factura findById(Integer id) {
+		return completarNotasCredito(List.of(buscarPorId(id))).get(0);
+	}
+
+	private Factura buscarPorId(Integer id) {
 		return repository.findById(id)
 				.orElseThrow(() -> new ResourceNotFoundException("Factura", "id", id));
+	}
+
+	/**
+	 * Completa lo que no se guarda: en cada factura, cuanto le descuentan sus notas de credito; en
+	 * cada nota aplicada, el numero de su factura y si ya se pago. Dos consultas para toda la
+	 * lista, no una por fila: las notas pueden no estar en la lista (filtrada por tipo, por
+	 * ejemplo) y la factura de una nota tampoco.
+	 */
+	List<Factura> completarNotasCredito(List<Factura> facturas) {
+		List<Integer> ids = facturas.stream().filter(f -> !f.isNotaCredito()).map(Factura::getId).toList();
+		Map<Integer, Double> descuentos = new HashMap<>();
+		if (!ids.isEmpty()) {
+			for (Factura nc : repository.notasCreditoAplicadasA(ids)) {
+				descuentos.merge(nc.getAplicadaAFacturaId(), nc.getMonto() == null ? 0 : nc.getMonto(), Double::sum);
+			}
+		}
+		List<Integer> aplicadasA = facturas.stream().filter(f -> f.isNotaCredito() && f.getAplicadaAFacturaId() != null)
+				.map(Factura::getAplicadaAFacturaId).distinct().toList();
+		Map<Integer, Factura> destinos = new HashMap<>();
+		if (!aplicadasA.isEmpty()) {
+			repository.findAllById(aplicadasA).forEach(f -> destinos.put(f.getId(), f));
+		}
+		for (Factura factura : facturas) {
+			if (factura.isNotaCredito()) {
+				Factura destino = factura.getAplicadaAFacturaId() == null ? null : destinos.get(factura.getAplicadaAFacturaId());
+				if (destino != null) {
+					factura.setAplicadaAFacturaNumero(destino.getNumero());
+					factura.setAplicadaAFacturaPagada(destino.isPagada());
+				}
+			} else {
+				factura.setDescuentoNotasCredito(redondear(descuentos.getOrDefault(factura.getId(), 0.0)));
+			}
+		}
+		return facturas;
+	}
+
+	/** Lo que suman las notas de credito aplicadas a una factura, sin contar la que se excluye. */
+	private double descuentoDe(Integer facturaId, Integer excluirNotaId) {
+		return redondear(repository.notasCreditoAplicadasA(List.of(facturaId)).stream()
+				.filter(nc -> !nc.getId().equals(excluirNotaId))
+				.mapToDouble(nc -> nc.getMonto() == null ? 0 : nc.getMonto()).sum());
+	}
+
+	private static double redondear(double valor) {
+		return Math.round(valor * 100) / 100.0;
 	}
 
 	/**
@@ -92,7 +146,8 @@ public class FacturaService {
 		factura.setVencimiento(parseFecha(dto.getVencimiento()));
 		factura.setMonto(dto.getMonto());
 		factura.setNotaCredito(Boolean.TRUE.equals(dto.getNotaCredito()));
-		factura.setAplicada(Boolean.TRUE.equals(dto.getAplicada()));
+		// Aplicada solo con una factura elegida (ver aplicarNotaCredito), nunca como un tilde suelto.
+		factura.setAplicada(false);
 		factura = repository.save(factura);
 		logger.info("Factura '{}' de tipo '{}' creada (notaCredito={})", factura.getId(), factura.getTipo(),
 				factura.isNotaCredito());
@@ -110,7 +165,7 @@ public class FacturaService {
 	 */
 	@Transactional
 	public Factura update(Integer id, FacturaUpdateDTO dto) {
-		Factura factura = findById(id);
+		Factura factura = buscarPorId(id);
 		if (factura.isPagada()) {
 			throw new BadRequestException("No se puede modificar una factura ya pagada");
 		}
@@ -128,6 +183,14 @@ public class FacturaService {
 		if (dto.getMonto() == null || dto.getMonto() <= 0) {
 			throw new BadRequestException("El monto tiene que ser mayor a cero");
 		}
+		if (factura.isNotaCredito() && factura.getAplicadaAFacturaId() != null
+				&& Math.abs(dto.getMonto() - nz(factura.getMonto())) > TOLERANCIA) {
+			throw new BadRequestException(
+					"La nota de credito ya esta aplicada a una factura: quitala de esa factura antes de cambiarle el monto");
+		}
+		if (!factura.isNotaCredito() && dto.getMonto() < descuentoDe(id, null) - TOLERANCIA) {
+			throw new BadRequestException("El monto no puede ser menor que las notas de credito aplicadas a la factura");
+		}
 		factura.setTipo(dto.getTipo());
 		factura.setNumero(dto.getNumero().trim());
 		factura.setFecha(parseFecha(dto.getFecha()));
@@ -135,7 +198,7 @@ public class FacturaService {
 		factura.setMonto(dto.getMonto());
 		factura = repository.save(factura);
 		logger.info("Factura '{}' modificada", factura.getId());
-		return factura;
+		return completarNotasCredito(List.of(factura)).get(0);
 	}
 
 	/**
@@ -145,12 +208,24 @@ public class FacturaService {
 	 */
 	@Transactional
 	public void delete(Integer id) {
-		Factura factura = findById(id);
+		Factura factura = buscarPorId(id);
 		if (ventaItemRepository.existsByFacturaId(id) || remitoItemRepository.existsByFacturaId(id)) {
 			throw new BadRequestException("No se puede borrar una factura con libros ya asignados");
 		}
 		if (factura.isPagada()) {
 			throw new BadRequestException("No se puede borrar una factura ya pagada");
+		}
+		if (factura.isNotaCredito() && factura.getAplicadaAFacturaId() != null
+				&& repository.findById(factura.getAplicadaAFacturaId()).map(Factura::isPagada).orElse(false)) {
+			throw new BadRequestException("No se puede borrar una nota de credito ya descontada de un pago");
+		}
+		// Las notas aplicadas a una factura pendiente que se borra quedan libres para otra.
+		if (!factura.isNotaCredito()) {
+			for (Factura nc : repository.notasCreditoAplicadasA(List.of(id))) {
+				nc.setAplicadaAFacturaId(null);
+				nc.setAplicada(false);
+				repository.save(nc);
+			}
 		}
 		repository.delete(factura);
 		logger.info("Factura '{}' borrada", id);
@@ -170,9 +245,9 @@ public class FacturaService {
 	 */
 	@Transactional
 	public void marcarPagada(Integer id, String fechaPago, String medioPago) {
-		Factura factura = findById(id);
+		Factura factura = buscarPorId(id);
 		if (factura.isNotaCredito()) {
-			throw new BadRequestException("Una nota de credito no se paga, ya queda aplicada al cargarla");
+			throw new BadRequestException("Una nota de credito no se paga: se aplica a una factura");
 		}
 		if (factura.isPagada()) {
 			throw new BadRequestException("La factura ya esta pagada");
@@ -193,7 +268,8 @@ public class FacturaService {
 			Gasto gasto = new Gasto();
 			gasto.setFecha(fecha);
 			gasto.setCategoria(Gasto.CATEGORIA_MERCADERIA);
-			gasto.setMonto(factura.getMonto());
+			// Lo que de verdad se pago: las notas de credito aplicadas bajan el costo de la mercaderia.
+			gasto.setMonto(redondear(nz(factura.getMonto()) - descuentoDe(id, null)));
 			gasto.setDetalle("Factura " + factura.getNumero() + " - " + descripcionCuenta(factura.getCuentaProveedor()));
 			// Sin medio propio a proposito: el pago ya sale de Caja como factura pagada (ver Gasto.facturaId).
 			gasto.setFacturaId(factura.getId());
@@ -203,20 +279,78 @@ public class FacturaService {
 	}
 
 	/**
-	 * Aclara si una nota de credito ya se uso para cubrir parte de un pago real, o si todavia
-	 * esta pendiente de usar. Es manual a proposito: el sistema no sabe, ni le corresponde
-	 * adivinar, contra que pago en particular se la aplico.
+	 * Descuenta una nota de credito del pago de una factura de la misma cuenta: esa factura sale
+	 * de Caja (por su medio) y genera su Gasto por su monto menos sus notas. Vale tambien para una
+	 * factura ya pagada -- asi se corrige un pago hecho antes de que existiera esto, en el que la
+	 * nota ya se habia descontado en la realidad pero Caja resto el monto completo. En ese caso se
+	 * ajusta tambien el Gasto que genero el pago, si es de COMPRA.
+	 *
+	 * Si la nota ya estaba aplicada a otra factura, se pasa a esta (y esa otra recupera su monto).
 	 */
 	@Transactional
-	public Factura marcarAplicada(Integer id, boolean aplicada) {
-		Factura factura = findById(id);
-		if (!factura.isNotaCredito()) {
-			throw new BadRequestException("Solo una nota de credito se puede marcar como aplicada");
+	public Factura aplicarNotaCredito(Integer notaId, Integer facturaId) {
+		Factura nota = buscarPorId(notaId);
+		if (!nota.isNotaCredito()) {
+			throw new BadRequestException("Solo una nota de credito se puede aplicar a una factura");
 		}
-		factura.setAplicada(aplicada);
-		factura = repository.save(factura);
-		logger.info("Factura '{}' marcada como aplicada={}", id, aplicada);
-		return factura;
+		if (facturaId == null) {
+			throw new BadRequestException("Falta la factura a la que se aplica");
+		}
+		Factura factura = buscarPorId(facturaId);
+		if (factura.isNotaCredito()) {
+			throw new BadRequestException("Una nota de credito se aplica a una factura, no a otra nota de credito");
+		}
+		if (nota.getCuentaProveedor() == null || factura.getCuentaProveedor() == null
+				|| !nota.getCuentaProveedor().getId().equals(factura.getCuentaProveedor().getId())) {
+			throw new BadRequestException("La nota de credito y la factura tienen que ser de la misma cuenta de proveedor");
+		}
+		if (descuentoDe(facturaId, notaId) + nz(nota.getMonto()) > nz(factura.getMonto()) + TOLERANCIA) {
+			throw new BadRequestException("Las notas de credito no pueden superar el monto de la factura");
+		}
+		Integer anterior = nota.getAplicadaAFacturaId();
+		nota.setAplicadaAFacturaId(facturaId);
+		nota.setAplicada(true);
+		repository.save(nota);
+		if (anterior != null && !anterior.equals(facturaId)) {
+			ajustarGasto(anterior);
+		}
+		ajustarGasto(facturaId);
+		logger.info("Nota de credito '{}' aplicada a la factura '{}'", notaId, facturaId);
+		return completarNotasCredito(List.of(nota)).get(0);
+	}
+
+	/** Deja la nota de credito libre otra vez: la factura vuelve a salir de Caja por su monto completo. */
+	@Transactional
+	public Factura quitarNotaCredito(Integer notaId) {
+		Factura nota = buscarPorId(notaId);
+		if (!nota.isNotaCredito()) {
+			throw new BadRequestException("Solo una nota de credito se puede quitar de una factura");
+		}
+		Integer anterior = nota.getAplicadaAFacturaId();
+		nota.setAplicadaAFacturaId(null);
+		nota.setAplicada(false);
+		repository.save(nota);
+		if (anterior != null) {
+			ajustarGasto(anterior);
+		}
+		logger.info("Nota de credito '{}' quitada de la factura '{}'", notaId, anterior);
+		return nota;
+	}
+
+	/**
+	 * Si la factura ya se pago y genero un Gasto de mercaderia, lo deja en lo que de verdad se
+	 * pago. El gasto queda en la fecha del pago: corrige ese mes, que es el que lo tenia mal.
+	 */
+	private void ajustarGasto(Integer facturaId) {
+		gastoRepository.findFirstByFacturaId(facturaId).ifPresent(gasto -> {
+			Factura factura = buscarPorId(facturaId);
+			gasto.setMonto(redondear(nz(factura.getMonto()) - descuentoDe(facturaId, null)));
+			gastoRepository.save(gasto);
+		});
+	}
+
+	private static double nz(Double valor) {
+		return valor == null ? 0 : valor;
 	}
 
 	/**
@@ -258,7 +392,7 @@ public class FacturaService {
 	 */
 	@Transactional
 	public void asignar(Integer facturaId, AsignarFacturaDTO pedido) {
-		Factura factura = findById(facturaId);
+		Factura factura = buscarPorId(facturaId);
 		if (factura.isNotaCredito()) {
 			throw new BadRequestException("Una nota de credito no tiene libros pendientes para asignar");
 		}

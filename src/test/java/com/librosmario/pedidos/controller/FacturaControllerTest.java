@@ -887,40 +887,188 @@ public class FacturaControllerTest {
 				.andExpect(status().isBadRequest());
 	}
 
-	/** El reclamo original: aclarar si una nota de credito ya se uso en un pago real. */
-	@Test
-	void marcarUnaNotaDeCreditoComoAplicadaYDespuesComoNo() throws Exception {
+	private int crear(String json) throws Exception {
 		String f = mockMvc.perform(post("/facturas")
 				.header("Authorization", "Bearer " + token)
 				.contentType(MediaType.APPLICATION_JSON)
-				.content("{\"tipo\":\"COMPRA\",\"cuentaProveedorId\":1,\"numero\":\"NC-APL-1\","
-						+ "\"monto\":300.0,\"notaCredito\":true}"))
+				.content(json))
+				.andExpect(status().isCreated())
 				.andReturn().getResponse().getContentAsString();
-		int facturaId = ((Number) JsonPath.read(f, "$.id")).intValue();
+		return ((Number) JsonPath.read(f, "$.id")).intValue();
+	}
 
-		mockMvc.perform(post("/facturas/" + facturaId + "/aplicada")
-				.header("Authorization", "Bearer " + token).param("aplicada", "true"))
-				.andExpect(status().isOk())
-				.andExpect(jsonPath("$.aplicada").value(true));
+	private int notaDeCredito(int cuentaProveedorId, String numero, double monto) throws Exception {
+		return crear("{\"tipo\":\"COMPRA\",\"cuentaProveedorId\":" + cuentaProveedorId + ",\"numero\":\"" + numero
+				+ "\",\"fecha\":\"2025-12-01\",\"monto\":" + monto + ",\"notaCredito\":true}");
+	}
 
-		mockMvc.perform(post("/facturas/" + facturaId + "/aplicada")
-				.header("Authorization", "Bearer " + token).param("aplicada", "false"))
+	private void pagar(int facturaId, String fecha) throws Exception {
+		mockMvc.perform(post("/facturas/" + facturaId + "/pagar")
+				.header("Authorization", "Bearer " + token)
+				.param("fechaPago", fecha).param("medioPago", "EFECTIVO"))
+				.andExpect(status().isNoContent());
+	}
+
+	/**
+	 * El reclamo: la nota de credito se descontaba del pago en efectivo, pero Caja restaba el
+	 * monto completo de la factura. Aplicada a la factura, esta pasa a pagar la diferencia.
+	 */
+	@Test
+	void aplicarUnaNotaDeCreditoBajaLoQueSePagaDeLaFactura() throws Exception {
+		int facturaId = crear(facturaDeCompra(1, "FC-NC-1", 1000.0));
+		int notaId = notaDeCredito(1, "NC-1", 300.0);
+
+		mockMvc.perform(post("/facturas/" + notaId + "/aplicar")
+				.header("Authorization", "Bearer " + token).param("facturaId", String.valueOf(facturaId)))
 				.andExpect(status().isOk())
-				.andExpect(jsonPath("$.aplicada").value(false));
+				.andExpect(jsonPath("$.aplicada").value(true))
+				.andExpect(jsonPath("$.aplicadaAFacturaId").value(facturaId))
+				.andExpect(jsonPath("$.aplicadaAFacturaNumero").value("FC-NC-1"))
+				.andExpect(jsonPath("$.aplicadaAFacturaPagada").value(false));
+
+		mockMvc.perform(get("/facturas/" + facturaId)
+				.header("Authorization", "Bearer " + token))
+				.andExpect(jsonPath("$.descuentoNotasCredito").value(300.0))
+				.andExpect(jsonPath("$.montoAPagar").value(700.0));
+
+		// Y al pagarla, el gasto de mercaderia es por lo que de verdad salio.
+		pagar(facturaId, "2026-01-10");
+		mockMvc.perform(get("/gastos")
+				.header("Authorization", "Bearer " + token).param("categoria", "MERCADERIA"))
+				.andExpect(jsonPath("$.length()").value(1))
+				.andExpect(jsonPath("$[0].monto").value(700.0));
+	}
+
+	/** Las notas cargadas antes, con el tilde suelto: se aplican despues a la factura ya pagada. */
+	@Test
+	void aplicarUnaNotaAUnaFacturaYaPagadaCorrigeSuGasto() throws Exception {
+		int facturaId = crear(facturaDeCompra(1, "FC-NC-2", 1000.0));
+		pagar(facturaId, "2026-01-10");
+		int notaId = notaDeCredito(1, "NC-2", 250.0);
+
+		mockMvc.perform(post("/facturas/" + notaId + "/aplicar")
+				.header("Authorization", "Bearer " + token).param("facturaId", String.valueOf(facturaId)))
+				.andExpect(status().isOk())
+				.andExpect(jsonPath("$.aplicadaAFacturaPagada").value(true));
+		mockMvc.perform(get("/gastos")
+				.header("Authorization", "Bearer " + token).param("categoria", "MERCADERIA"))
+				.andExpect(jsonPath("$[0].monto").value(750.0));
+
+		// Quitarla devuelve el gasto al monto completo.
+		mockMvc.perform(delete("/facturas/" + notaId + "/aplicar")
+				.header("Authorization", "Bearer " + token))
+				.andExpect(status().isOk())
+				.andExpect(jsonPath("$.aplicada").value(false))
+				.andExpect(jsonPath("$.aplicadaAFacturaId").doesNotExist());
+		mockMvc.perform(get("/gastos")
+				.header("Authorization", "Bearer " + token).param("categoria", "MERCADERIA"))
+				.andExpect(jsonPath("$[0].monto").value(1000.0));
 	}
 
 	@Test
-	void unaFacturaComunNoSePuedeMarcarComoAplicada() throws Exception {
-		String f = mockMvc.perform(post("/facturas")
+	void pasarUnaNotaAOtraFacturaDevuelveElMontoALaPrimera() throws Exception {
+		int primera = crear(facturaDeCompra(1, "FC-NC-3", 1000.0));
+		int segunda = crear(facturaDeCompra(1, "FC-NC-4", 800.0));
+		int notaId = notaDeCredito(1, "NC-3", 100.0);
+		mockMvc.perform(post("/facturas/" + notaId + "/aplicar")
+				.header("Authorization", "Bearer " + token).param("facturaId", String.valueOf(primera)));
+		mockMvc.perform(post("/facturas/" + notaId + "/aplicar")
+				.header("Authorization", "Bearer " + token).param("facturaId", String.valueOf(segunda)))
+				.andExpect(status().isOk());
+
+		mockMvc.perform(get("/facturas/" + primera).header("Authorization", "Bearer " + token))
+				.andExpect(jsonPath("$.montoAPagar").value(1000.0));
+		mockMvc.perform(get("/facturas/" + segunda).header("Authorization", "Bearer " + token))
+				.andExpect(jsonPath("$.montoAPagar").value(700.0));
+	}
+
+	@Test
+	void lasNotasNoPuedenSuperarElMontoDeLaFactura() throws Exception {
+		int facturaId = crear(facturaDeCompra(1, "FC-NC-5", 500.0));
+		int primera = notaDeCredito(1, "NC-5", 300.0);
+		int segunda = notaDeCredito(1, "NC-6", 300.0);
+		mockMvc.perform(post("/facturas/" + primera + "/aplicar")
+				.header("Authorization", "Bearer " + token).param("facturaId", String.valueOf(facturaId)))
+				.andExpect(status().isOk());
+		mockMvc.perform(post("/facturas/" + segunda + "/aplicar")
+				.header("Authorization", "Bearer " + token).param("facturaId", String.valueOf(facturaId)))
+				.andExpect(status().isBadRequest());
+	}
+
+	@Test
+	void unaNotaSoloSeAplicaAUnaFacturaDeLaMismaCuenta() throws Exception {
+		int facturaId = crear(facturaDeCompra(2, "FC-NC-6", 1000.0));
+		int notaId = notaDeCredito(1, "NC-7", 100.0);
+		mockMvc.perform(post("/facturas/" + notaId + "/aplicar")
+				.header("Authorization", "Bearer " + token).param("facturaId", String.valueOf(facturaId)))
+				.andExpect(status().isBadRequest());
+	}
+
+	@Test
+	void unaFacturaComunNoSeAplicaYUnaNotaNoSeAplicaAOtraNota() throws Exception {
+		int facturaId = crear(facturaDeCompra(1, "FC-NC-7", 1000.0));
+		int notaId = notaDeCredito(1, "NC-8", 100.0);
+		int otraNota = notaDeCredito(1, "NC-9", 100.0);
+		mockMvc.perform(post("/facturas/" + facturaId + "/aplicar")
+				.header("Authorization", "Bearer " + token).param("facturaId", String.valueOf(facturaId)))
+				.andExpect(status().isBadRequest());
+		mockMvc.perform(post("/facturas/" + notaId + "/aplicar")
+				.header("Authorization", "Bearer " + token).param("facturaId", String.valueOf(otraNota)))
+				.andExpect(status().isBadRequest());
+	}
+
+	/** Bajarle el monto a una factura no puede dejarla por debajo de sus notas: pagaria negativo. */
+	@Test
+	void elMontoDeUnaFacturaNoBajaDeSusNotasDeCredito() throws Exception {
+		int facturaId = crear(facturaDeCompra(1, "FC-NC-8", 1000.0));
+		int notaId = notaDeCredito(1, "NC-10", 400.0);
+		mockMvc.perform(post("/facturas/" + notaId + "/aplicar")
+				.header("Authorization", "Bearer " + token).param("facturaId", String.valueOf(facturaId)));
+		mockMvc.perform(put("/facturas/" + facturaId)
 				.header("Authorization", "Bearer " + token)
 				.contentType(MediaType.APPLICATION_JSON)
-				.content(factura(1, "F-APL-2", 100.0)))
-				.andReturn().getResponse().getContentAsString();
-		int facturaId = ((Number) JsonPath.read(f, "$.id")).intValue();
-
-		mockMvc.perform(post("/facturas/" + facturaId + "/aplicada")
-				.header("Authorization", "Bearer " + token).param("aplicada", "true"))
+				.content("{\"tipo\":\"COMPRA\",\"numero\":\"FC-NC-8\",\"monto\":300.0}"))
 				.andExpect(status().isBadRequest());
+		// Ni cambiarle el monto a la nota mientras esta aplicada.
+		mockMvc.perform(put("/facturas/" + notaId)
+				.header("Authorization", "Bearer " + token)
+				.contentType(MediaType.APPLICATION_JSON)
+				.content("{\"tipo\":\"COMPRA\",\"numero\":\"NC-10\",\"monto\":500.0}"))
+				.andExpect(status().isBadRequest());
+	}
+
+	@Test
+	void noSeBorraUnaNotaYaDescontadaDeUnPago() throws Exception {
+		int facturaId = crear(facturaDeCompra(1, "FC-NC-9", 1000.0));
+		int notaId = notaDeCredito(1, "NC-11", 100.0);
+		mockMvc.perform(post("/facturas/" + notaId + "/aplicar")
+				.header("Authorization", "Bearer " + token).param("facturaId", String.valueOf(facturaId)));
+		pagar(facturaId, "2026-01-10");
+		mockMvc.perform(delete("/facturas/" + notaId).header("Authorization", "Bearer " + token))
+				.andExpect(status().isBadRequest());
+	}
+
+	/** Borrar la factura pendiente deja libres sus notas, para aplicarlas a otra. */
+	@Test
+	void borrarUnaFacturaPendienteLiberaSusNotas() throws Exception {
+		int facturaId = crear(facturaDeCompra(1, "FC-NC-10", 1000.0));
+		int notaId = notaDeCredito(1, "NC-12", 100.0);
+		mockMvc.perform(post("/facturas/" + notaId + "/aplicar")
+				.header("Authorization", "Bearer " + token).param("facturaId", String.valueOf(facturaId)));
+		mockMvc.perform(delete("/facturas/" + facturaId).header("Authorization", "Bearer " + token))
+				.andExpect(status().isNoContent());
+		mockMvc.perform(get("/facturas/" + notaId).header("Authorization", "Bearer " + token))
+				.andExpect(jsonPath("$.aplicada").value(false))
+				.andExpect(jsonPath("$.aplicadaAFacturaId").doesNotExist());
+	}
+
+	/** aplicada ya no es un tilde suelto: al crear queda en false aunque venga en true. */
+	@Test
+	void unaNotaNuevaNoNaceAplicada() throws Exception {
+		int notaId = crear("{\"tipo\":\"COMPRA\",\"cuentaProveedorId\":1,\"numero\":\"NC-13\","
+				+ "\"monto\":100.0,\"notaCredito\":true,\"aplicada\":true}");
+		mockMvc.perform(get("/facturas/" + notaId).header("Authorization", "Bearer " + token))
+				.andExpect(jsonPath("$.aplicada").value(false));
 	}
 
 	// --- Facturas "huerfanas" (cuentaProveedor nulo, del modelo viejo) ---
