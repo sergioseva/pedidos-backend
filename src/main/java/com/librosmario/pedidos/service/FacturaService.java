@@ -326,6 +326,27 @@ public class FacturaService {
 		return completarNotasCredito(List.of(nota)).get(0);
 	}
 
+	/**
+	 * Atajo desde la factura: crea la nota de credito con la misma cuenta y el mismo tipo, y la
+	 * aplica en el mismo paso. Todo en una transaccion: si el monto supera lo que queda de la
+	 * factura, no queda una nota suelta cargada.
+	 */
+	@Transactional
+	public Factura crearNotaCredito(Integer facturaId, FacturaRequestDTO dto) {
+		Factura factura = buscarPorId(facturaId);
+		if (factura.isNotaCredito()) {
+			throw new BadRequestException("Una nota de credito se aplica a una factura, no a otra nota de credito");
+		}
+		if (factura.getCuentaProveedor() == null) {
+			throw new BadRequestException("La factura no tiene cuenta de proveedor");
+		}
+		dto.setTipo(factura.getTipo());
+		dto.setCuentaProveedorId(factura.getCuentaProveedor().getId());
+		dto.setNotaCredito(true);
+		Factura nota = create(dto);
+		return aplicarNotaCredito(nota.getId(), facturaId);
+	}
+
 	/** Deja la nota de credito libre otra vez: la factura vuelve a salir de Caja por su monto completo. */
 	@Transactional
 	public Factura quitarNotaCredito(Integer notaId) {

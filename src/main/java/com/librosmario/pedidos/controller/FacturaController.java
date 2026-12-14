@@ -77,6 +77,15 @@ public class FacturaController {
 		return ResponseEntity.ok(service.aplicarNotaCredito(id, facturaId));
 	}
 
+	/**
+	 * Carga una nota de credito ya aplicada a la factura (id): numero, fecha y monto vienen en el
+	 * cuerpo; tipo y cuenta salen de la factura.
+	 */
+	@PostMapping(value = "/facturas/{id}/notacredito")
+	public ResponseEntity<Factura> crearNotaCredito(@PathVariable Integer id, @RequestBody FacturaRequestDTO dto) {
+		return ResponseEntity.status(HttpStatus.CREATED).body(service.crearNotaCredito(id, dto));
+	}
+
 	/** Deja la nota de credito (id) sin aplicar: la factura vuelve a su monto completo. */
 	@DeleteMapping(value = "/facturas/{id}/aplicar")
 	public ResponseEntity<Factura> quitarNotaCredito(@PathVariable Integer id) {

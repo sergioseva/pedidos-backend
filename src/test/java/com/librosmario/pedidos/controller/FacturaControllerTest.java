@@ -1,5 +1,7 @@
 package com.librosmario.pedidos.controller;
 
+import java.util.List;
+
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.delete;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
@@ -940,6 +942,52 @@ public class FacturaControllerTest {
 		mockMvc.perform(post("/facturas/" + notaId + "/aplicar")
 				.header("Authorization", "Bearer " + token).param("facturaId", String.valueOf(otraId)))
 				.andExpect(status().isBadRequest());
+	}
+
+	/** Desde la factura: la nota sale con su cuenta y su tipo, ya aplicada a ella. */
+	@Test
+	void crearUnaNotaDeCreditoDesdeLaFacturaLaDejaAplicada() throws Exception {
+		int facturaId = crear(facturaDeCompra(1, "FC-ATAJO", 1000.0));
+
+		mockMvc.perform(post("/facturas/" + facturaId + "/notacredito")
+				.header("Authorization", "Bearer " + token)
+				.contentType(MediaType.APPLICATION_JSON)
+				.content("{\"numero\":\"NC-ATAJO\",\"fecha\":\"2026-01-05\",\"monto\":250.0}"))
+				.andExpect(status().isCreated())
+				.andExpect(jsonPath("$.notaCredito").value(true))
+				.andExpect(jsonPath("$.tipo").value("COMPRA"))
+				.andExpect(jsonPath("$.cuentaProveedor.id").value(1))
+				.andExpect(jsonPath("$.aplicadaAFacturaId").value(facturaId));
+
+		mockMvc.perform(get("/facturas/" + facturaId).header("Authorization", "Bearer " + token))
+				.andExpect(jsonPath("$.montoAPagar").value(750.0));
+	}
+
+	/**
+	 * Si el monto supera lo que queda de la factura no se carga nada: ni siquiera la nota suelta.
+	 * Corre fuera de la transaccion del test, que si no esconde el rollback del servicio.
+	 */
+	@Test
+	@Transactional(propagation = org.springframework.transaction.annotation.Propagation.NOT_SUPPORTED)
+	void unaNotaDesdeLaFacturaQueLaSuperaNoQuedaCargada() throws Exception {
+		int facturaId = crear(facturaDeCompra(1, "FC-ATAJO-2", 1000.0));
+		String antes = mockMvc.perform(get("/facturas").header("Authorization", "Bearer " + token))
+				.andReturn().getResponse().getContentAsString();
+
+		mockMvc.perform(post("/facturas/" + facturaId + "/notacredito")
+				.header("Authorization", "Bearer " + token)
+				.contentType(MediaType.APPLICATION_JSON)
+				.content("{\"numero\":\"NC-DE-MAS\",\"fecha\":\"2026-01-05\",\"monto\":1500.0}"))
+				.andExpect(status().isBadRequest());
+
+		String despues = mockMvc.perform(get("/facturas").header("Authorization", "Bearer " + token))
+				.andReturn().getResponse().getContentAsString();
+		org.junit.jupiter.api.Assertions.assertEquals(
+				((List<?>) JsonPath.read(antes, "$")).size(), ((List<?>) JsonPath.read(despues, "$")).size());
+		org.junit.jupiter.api.Assertions.assertFalse(despues.contains("NC-DE-MAS"));
+		// Sin la transaccion del test la factura quedo guardada de verdad: se borra a mano.
+		mockMvc.perform(delete("/facturas/" + facturaId).header("Authorization", "Bearer " + token))
+				.andExpect(status().isNoContent());
 	}
 
 	/** Con algo por pagar, el medio sigue siendo obligatorio. */
