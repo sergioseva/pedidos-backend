@@ -12,6 +12,7 @@ import jakarta.persistence.Id;
 import jakarta.persistence.JoinColumn;
 import jakarta.persistence.ManyToOne;
 import jakarta.persistence.Table;
+import jakarta.persistence.Transient;
 
 /**
  * Una factura real de una {@link #cuentaProveedor}, de dos tipos segun {@link #tipo} -- la misma
@@ -31,9 +32,11 @@ import jakarta.persistence.Table;
  * </ul>
  *
  * {@link #notaCredito} es ortogonal al tipo: una nota de credito de cualquiera de los dos reduce
- * la deuda en vez de sumarla, y no se paga ni se le asignan libros -- queda aplicada apenas se
- * carga. El signo lo pone quien suma (ver FacturasProveedorComponent.deudaTotal en el frontend);
- * {@link #monto} siempre se guarda positivo, como el de una factura comun.
+ * la deuda en vez de sumarla, y no se paga ni se le asignan libros. Se descuenta de una factura
+ * puntual de la misma cuenta ({@link #aplicadaAFacturaId}): esa factura sale de Caja por su monto
+ * menos sus notas de credito, porque es lo que de verdad se pago. El signo lo pone quien suma (ver
+ * FacturasProveedorComponent.deudaTotal en el frontend); {@link #monto} siempre se guarda
+ * positivo, como el de una factura comun.
  */
 @Entity
 @Table(name = "fa_factura")
@@ -78,12 +81,33 @@ public class Factura {
 	private boolean notaCredito;
 
 	/**
-	 * Solo tiene sentido en una nota de credito: si ya se la uso para cubrir parte de un pago
-	 * real, o todavia esta pendiente de usar. Es una aclaracion manual (ver
-	 * FacturaService#marcarAplicada) -- el sistema no la infiere de ningun pago en particular.
+	 * Solo en una nota de credito: si ya se la uso para cubrir parte de un pago. Desde V31 sigue a
+	 * {@link #aplicadaAFacturaId} (true si y solo si apunta a una factura); las cargadas antes
+	 * pueden quedar en true sin factura, con el tilde manual de entonces, hasta que se elija a cual.
 	 */
 	@Column(name = "fa_aplicada", nullable = false)
 	private boolean aplicada;
+
+	/**
+	 * Solo en una nota de credito: la factura (de la misma cuenta) de cuyo pago se descuenta. Esa
+	 * factura sale de Caja, y genera su Gasto si es de COMPRA, por su monto menos sus notas de
+	 * credito (ver FacturaService#aplicarNotaCredito). Un id y no una relacion: la nota no navega
+	 * nunca a la factura, y asi el JSON no arrastra una factura dentro de otra.
+	 */
+	@Column(name = "fa_aplicada_a_fa")
+	private Integer aplicadaAFacturaId;
+
+	/** En una factura: la suma de las notas de credito aplicadas. Lo completa FacturaService. */
+	@Transient
+	private double descuentoNotasCredito;
+
+	/** En una nota de credito aplicada: el numero de la factura, para mostrarlo. Lo completa FacturaService. */
+	@Transient
+	private String aplicadaAFacturaNumero;
+
+	/** En una nota de credito aplicada: si esa factura ya se pago (la nota ya se uso de verdad). */
+	@Transient
+	private boolean aplicadaAFacturaPagada;
 
 	/**
 	 * Por que medio se pago, elegido recien al pagar (ver FacturaService#marcarPagada): hasta
@@ -188,5 +212,42 @@ public class Factura {
 
 	public void setAplicada(boolean aplicada) {
 		this.aplicada = aplicada;
+	}
+
+	public Integer getAplicadaAFacturaId() {
+		return aplicadaAFacturaId;
+	}
+
+	public void setAplicadaAFacturaId(Integer aplicadaAFacturaId) {
+		this.aplicadaAFacturaId = aplicadaAFacturaId;
+	}
+
+	public double getDescuentoNotasCredito() {
+		return descuentoNotasCredito;
+	}
+
+	public void setDescuentoNotasCredito(double descuentoNotasCredito) {
+		this.descuentoNotasCredito = descuentoNotasCredito;
+	}
+
+	/** Lo que sale (o salio) de verdad al pagarla: el monto menos las notas de credito aplicadas. */
+	public double getMontoAPagar() {
+		return Math.round(((monto == null ? 0 : monto) - descuentoNotasCredito) * 100) / 100.0;
+	}
+
+	public String getAplicadaAFacturaNumero() {
+		return aplicadaAFacturaNumero;
+	}
+
+	public void setAplicadaAFacturaNumero(String aplicadaAFacturaNumero) {
+		this.aplicadaAFacturaNumero = aplicadaAFacturaNumero;
+	}
+
+	public boolean isAplicadaAFacturaPagada() {
+		return aplicadaAFacturaPagada;
+	}
+
+	public void setAplicadaAFacturaPagada(boolean aplicadaAFacturaPagada) {
+		this.aplicadaAFacturaPagada = aplicadaAFacturaPagada;
 	}
 }

@@ -286,6 +286,48 @@ public class CajaControllerTest {
 				.andExpect(jsonPath("$[?(@.medioPago == 'EFECTIVO')].total").value(-400.0));
 	}
 
+	/**
+	 * Una nota de credito aplicada a una factura pagada en efectivo: por efectivo salio el monto
+	 * menos la nota, no el monto completo (el reclamo con las de cuspide).
+	 */
+	@Test
+	void unaNotaDeCreditoAplicadaRestaMenosDeLaCaja() throws Exception {
+		String hoy = LocalDate.now().toString();
+		String f = mockMvc.perform(post("/facturas")
+				.header("Authorization", "Bearer " + token)
+				.contentType(MediaType.APPLICATION_JSON)
+				.content("{\"tipo\":\"COMPRA\",\"cuentaProveedorId\":1,\"numero\":\"FC-CAJA-NC\","
+						+ "\"fecha\":\"" + hoy + "\",\"monto\":1000.0}"))
+				.andReturn().getResponse().getContentAsString();
+		int facturaId = ((Number) JsonPath.read(f, "$.id")).intValue();
+		mockMvc.perform(post("/facturas/" + facturaId + "/pagar")
+				.header("Authorization", "Bearer " + token)
+				.param("fechaPago", hoy).param("medioPago", "EFECTIVO"))
+				.andExpect(status().isNoContent());
+		String nc = mockMvc.perform(post("/facturas")
+				.header("Authorization", "Bearer " + token)
+				.contentType(MediaType.APPLICATION_JSON)
+				.content("{\"tipo\":\"COMPRA\",\"cuentaProveedorId\":1,\"numero\":\"NC-CAJA\","
+						+ "\"fecha\":\"" + hoy + "\",\"monto\":300.0,\"notaCredito\":true}"))
+				.andReturn().getResponse().getContentAsString();
+		int notaId = ((Number) JsonPath.read(nc, "$.id")).intValue();
+		mockMvc.perform(post("/facturas/" + notaId + "/aplicar")
+				.header("Authorization", "Bearer " + token).param("facturaId", String.valueOf(facturaId)))
+				.andExpect(status().isOk());
+
+		mockMvc.perform(get("/caja/resumen")
+				.header("Authorization", "Bearer " + token)
+				.param("fechaDesde", hoy).param("fechaHasta", hoy))
+				.andExpect(jsonPath("$[?(@.medioPago == 'EFECTIVO')].facturas").value(-700.0))
+				.andExpect(jsonPath("$[?(@.medioPago == 'EFECTIVO')].total").value(-700.0));
+		mockMvc.perform(get("/caja/detalle")
+				.header("Authorization", "Bearer " + token)
+				.param("fechaDesde", hoy).param("fechaHasta", hoy))
+				.andExpect(jsonPath("$.length()").value(1))
+				.andExpect(jsonPath("$[0].monto").value(-700.0))
+				.andExpect(jsonPath("$[0].descripcion").value(org.hamcrest.Matchers.containsString("NC-CAJA")));
+	}
+
 	private int crearGasto(String fecha, String medioPago, double monto) throws Exception {
 		String g = mockMvc.perform(post("/gastos")
 				.header("Authorization", "Bearer " + token)

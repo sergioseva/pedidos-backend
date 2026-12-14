@@ -10,6 +10,8 @@ import java.time.format.DateTimeParseException;
 import java.util.ArrayList;
 import java.util.Date;
 import java.util.List;
+import java.util.Map;
+import java.util.stream.Collectors;
 
 import org.apache.logging.log4j.LogManager;
 import org.apache.logging.log4j.Logger;
@@ -174,8 +176,10 @@ public class CajaService {
 			// Negativo a proposito: pagar una factura es plata que sale, sea de consignacion o de
 			// compra en firme -- esta columna no distingue tipo, a diferencia de ResultadoMensual
 			// y CierreCaja, que ya la cuentan cada uno por su lado (margen al vender / Gasto al pagar).
+			// Menos las notas de credito descontadas de esos pagos: por ese medio salio la diferencia.
 			double facturas = redondear(-nz(facturaRepository.totalPagadoPorMedio(medio, periodo.desdeManual,
-					periodo.hastaManual)));
+					periodo.hastaManual)) + nz(facturaRepository.totalNotasCreditoPorMedio(medio,
+					periodo.desdeManual, periodo.hastaManual)));
 			// Negativo igual que facturas. ga_fecha es DATETIME, asi que va con los limites de dia
 			// completo del recibo y no con los de mc_fecha.
 			double gastos = redondear(-nz(gastoRepository.totalPorMedio(medio, periodo.desdeRecibo,
@@ -228,14 +232,24 @@ public class CajaService {
 					movimiento.getMedioPago(), movimiento.getDetalle(), nz(movimiento.getMonto()),
 					movimiento.getId()));
 		}
-		for (Factura factura : facturaRepository.buscarPagadasEnRango(periodo.desdeManual, periodo.hastaManual)) {
+		List<Factura> pagadas = facturaRepository.buscarPagadasEnRango(periodo.desdeManual, periodo.hastaManual);
+		Map<Integer, List<Factura>> notasPorFactura = pagadas.isEmpty() ? Map.of()
+				: facturaRepository.notasCreditoAplicadasA(pagadas.stream().map(Factura::getId).toList()).stream()
+						.collect(Collectors.groupingBy(Factura::getAplicadaAFacturaId));
+		for (Factura factura : pagadas) {
 			// cuentaProveedor puede ser null en una factura de COMPRA cargada antes de esta
 			// unificacion (con el modelo viejo, por distribuidoraId): esa referencia ya no existe.
 			String destinatario = factura.getCuentaProveedor() != null
 					? factura.getCuentaProveedor().getDistribuidora().getDescripcion() : "";
+			// Lo que salio de verdad: el monto menos las notas de credito descontadas de este pago.
+			List<Factura> notas = notasPorFactura.getOrDefault(factura.getId(), List.of());
+			double descuento = notas.stream().mapToDouble(nc -> nz(nc.getMonto())).sum();
+			String descripcion = "Pago factura " + factura.getNumero() + " - " + destinatario
+					+ (notas.isEmpty() ? "" : " (descuenta nota de credito "
+							+ notas.stream().map(Factura::getNumero).collect(Collectors.joining(", ")) + ")");
 			resultado.add(new DetalleCajaDTO(DetalleCajaDTO.ORIGEN_FACTURA, factura.getFechaPago(),
-					factura.getMedioPago(), "Pago factura " + factura.getNumero() + " - " + destinatario,
-					-nz(factura.getMonto()), factura.getId()));
+					factura.getMedioPago(), descripcion, redondear(-(nz(factura.getMonto()) - descuento)),
+					factura.getId()));
 		}
 		// medioPago null en los gastos anteriores a V26: van igual, para que la pantalla avise que
 		// esos no descuentan de ninguna cuenta (el resumen no los suma en ningun medio).

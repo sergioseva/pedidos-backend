@@ -53,6 +53,20 @@ public interface FacturaRepository extends JpaRepository<Factura, Integer> {
 			+ " WHERE f.pagada = true AND f.medioPago = :medioPago AND f.fechaPago >= :desde AND f.fechaPago <= :hasta")
 	Double totalPagadoPorMedio(@Param("medioPago") String medioPago, @Param("desde") Date desde, @Param("hasta") Date hasta);
 
+	/**
+	 * Las notas de credito descontadas de facturas pagadas por ese medio en el periodo: se restan
+	 * de {@link #totalPagadoPorMedio}, porque por ese medio salio el monto menos la nota.
+	 */
+	@Query("SELECT coalesce(sum(nc.monto), 0D) FROM Factura nc, Factura f"
+			+ " WHERE nc.notaCredito = true AND nc.aplicadaAFacturaId = f.id"
+			+ "   AND f.pagada = true AND f.medioPago = :medioPago AND f.fechaPago >= :desde AND f.fechaPago <= :hasta")
+	Double totalNotasCreditoPorMedio(@Param("medioPago") String medioPago, @Param("desde") Date desde,
+			@Param("hasta") Date hasta);
+
+	/** Las notas de credito aplicadas a cualquiera de esas facturas. */
+	@Query("SELECT nc FROM Factura nc WHERE nc.notaCredito = true AND nc.aplicadaAFacturaId IN :ids")
+	List<Factura> notasCreditoAplicadasA(@Param("ids") List<Integer> ids);
+
 	/** Las facturas pagadas del periodo, para el detalle de Caja: el resumen agrupa, esto lista una por una. */
 	@Query("SELECT f FROM Factura f"
 			+ " WHERE f.pagada = true AND f.fechaPago >= :desde AND f.fechaPago <= :hasta"
