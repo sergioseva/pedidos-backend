@@ -204,8 +204,18 @@ public class CajaService {
 			double senia = nz(venta.getSenia());
 			String descripcion = "Venta #" + venta.getId()
 					+ (senia > 0 ? " (descuenta seña del pedido #" + venta.getPedidoId() + ")" : "");
-			resultado.add(new DetalleCajaDTO(DetalleCajaDTO.ORIGEN_VENTA, aFechaHora(venta.getFecha()),
-					venta.getMedioPago(), descripcion, redondear(nz(venta.getTotal()) - senia), venta.getId()));
+			if (venta.getSegundoMedioPago() == null) {
+				resultado.add(new DetalleCajaDTO(DetalleCajaDTO.ORIGEN_VENTA, aFechaHora(venta.getFecha()),
+						venta.getMedioPago(), descripcion, redondear(nz(venta.getTotal()) - senia), venta.getId()));
+			} else {
+				// Pago dividido: una fila por medio, cada una con su parte.
+				resultado.add(new DetalleCajaDTO(DetalleCajaDTO.ORIGEN_VENTA, aFechaHora(venta.getFecha()),
+						venta.getMedioPago(), descripcion + " - pago dividido", venta.getMontoMedioPrincipal(),
+						venta.getId()));
+				resultado.add(new DetalleCajaDTO(DetalleCajaDTO.ORIGEN_VENTA, aFechaHora(venta.getFecha()),
+						venta.getSegundoMedioPago(), descripcion + " - pago dividido",
+						redondear(nz(venta.getMontoSegundoMedio())), venta.getId()));
+			}
 		}
 		for (Pedido pedido : pedidoRepository.buscarSeniasEnRango(periodo.desdeVenta, periodo.hastaVenta)) {
 			String cliente = pedido.getCliente() != null ? " - " + pedido.getCliente().getNombre() : "";

@@ -87,6 +87,7 @@ public class VentaService {
 
 		venta.setTotal(redondear(total));
 		aplicarSeniaDelPedido(venta);
+		validarPagoDividido(venta);
 		venta.setFecha(LocalDateTime.now());
 		venta.setUsuario(usuarioActual());
 
@@ -94,6 +95,34 @@ public class VentaService {
 		logger.info("Venta {} registrada por '{}': {} items, total {}",
 				guardada.getId(), guardada.getUsuario(), guardada.getItems().size(), guardada.getTotal());
 		return guardada;
+	}
+
+	/**
+	 * Pago dividido: una parte por un segundo medio (distinto del principal) y el resto por el
+	 * principal. La parte del segundo tiene que ser mayor a cero y menor que lo cobrado -- si fuera
+	 * todo, la venta se paga por ese medio solo. Sin segundo medio, el monto se descarta.
+	 */
+	private void validarPagoDividido(Venta venta) {
+		if (venta.getSegundoMedioPago() == null || venta.getSegundoMedioPago().isBlank()) {
+			venta.setSegundoMedioPago(null);
+			venta.setMontoSegundoMedio(null);
+			return;
+		}
+		if (!MedioPago.VALORES.contains(venta.getSegundoMedioPago())) {
+			throw new BadRequestException("Medio de pago invalido: " + venta.getSegundoMedioPago());
+		}
+		if (venta.getSegundoMedioPago().equals(venta.getMedioPago())) {
+			throw new BadRequestException("Los dos medios de pago tienen que ser distintos");
+		}
+		Double monto = venta.getMontoSegundoMedio();
+		if (monto == null || monto <= 0) {
+			throw new BadRequestException("Falta cuanto se paga con el segundo medio");
+		}
+		monto = redondear(monto);
+		if (monto >= redondear(venta.getCobrado())) {
+			throw new BadRequestException("Lo que se paga con el segundo medio tiene que ser menos que lo que se cobra");
+		}
+		venta.setMontoSegundoMedio(monto);
 	}
 
 	/**
