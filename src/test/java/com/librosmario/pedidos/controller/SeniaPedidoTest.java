@@ -280,4 +280,130 @@ public class SeniaPedidoTest {
 				.andExpect(status().isOk())
 				.andExpect(jsonPath("$[?(@.id == " + pendiente + ")]").isEmpty());
 	}
+
+	// --- libros del pedido y pago dividido ------------------------------------------------
+
+	private int crearPedidoConPrecio(double precio, double senia) throws Exception {
+		String resp = mockMvc.perform(post("/pedidos")
+				.header("Authorization", "Bearer " + vendedorToken)
+				.contentType(MediaType.APPLICATION_JSON)
+				.content("{\"cliente\":{\"id\":2},\"adomicilio\":false,\"total\":" + precio + ",\"senia\":" + senia
+						+ ",\"medioPago\":\"TRANSFERENCIA_MERCADOPAGO\",\"pedidoItems\":[{\"libro\":\"Calma Color\","
+						+ "\"isbn\":\"9789504976905\",\"cantidad\":1,\"precio\":" + precio + ",\"autor\":\"Disney\","
+						+ "\"pedidoAeditorial\":{\"id\":1}}]}"))
+				.andExpect(status().isCreated())
+				.andReturn().getResponse().getContentAsString();
+		return JsonPath.read(resp, "$.id");
+	}
+
+	/** La venta que retira el pedido carga sus libros sola: los necesita con su precio. */
+	@Test
+	void losPedidosSeniadosTraenSusLibrosConPrecio() throws Exception {
+		int id = crearPedidoConPrecio(27900, 14000);
+
+		mockMvc.perform(get("/pedidos/seniasSinRetirar").param("clienteId", "2")
+				.header("Authorization", "Bearer " + vendedorToken))
+				.andExpect(status().isOk())
+				.andExpect(jsonPath("$[?(@.id == " + id + ")].items[0].isbn").value("9789504976905"))
+				.andExpect(jsonPath("$[?(@.id == " + id + ")].items[0].libro").value("Calma Color"))
+				.andExpect(jsonPath("$[?(@.id == " + id + ")].items[0].cantidad").value(1))
+				.andExpect(jsonPath("$[?(@.id == " + id + ")].items[0].precio").value(27900.0));
+	}
+
+	private String ventaDividida(Integer pedidoId, double precio, String medio, String segundo, Double monto) {
+		String pedido = pedidoId == null ? "" : "\"pedidoId\":" + pedidoId + ",";
+		String dividido = segundo == null ? "" : "\"segundoMedioPago\":\"" + segundo + "\","
+				+ (monto == null ? "" : "\"montoSegundoMedio\":" + monto + ",");
+		return "{\"medioPago\":\"" + medio + "\"," + pedido + dividido + "\"items\":[{\"isbn\":\"1\","
+				+ "\"libro\":\"Libro\",\"cantidad\":1,\"precio\":" + precio + "}]}";
+	}
+
+	/**
+	 * El caso real: libro de 27900 con seña de 14000 por Mercado Pago; al retirarlo paga los
+	 * 13900 que faltan, 10000 en efectivo y 3900 con tarjeta. Cada parte cae en su medio.
+	 */
+	@Test
+	void unaVentaConPagoDivididoSumaCadaParteEnSuMedio() throws Exception {
+		int id = crearPedidoConPrecio(27900, 14000);
+		String resp = mockMvc.perform(post("/ventas")
+				.header("Authorization", "Bearer " + vendedorToken)
+				.contentType(MediaType.APPLICATION_JSON)
+				.content(ventaDividida(id, 27900, "EFECTIVO", "TARJETA_DEBITO", 3900.0)))
+				.andExpect(status().isCreated())
+				.andExpect(jsonPath("$.senia").value(14000.0))
+				.andExpect(jsonPath("$.segundoMedioPago").value("TARJETA_DEBITO"))
+				.andExpect(jsonPath("$.montoSegundoMedio").value(3900.0))
+				.andReturn().getResponse().getContentAsString();
+		int ventaId = JsonPath.read(resp, "$.id");
+
+		mockMvc.perform(get("/caja/resumen")
+				.header("Authorization", "Bearer " + token)
+				.param("fechaDesde", hoy).param("fechaHasta", hoy))
+				.andExpect(jsonPath("$[?(@.medioPago == 'EFECTIVO')].ventas").value(10000.0))
+				.andExpect(jsonPath("$[?(@.medioPago == 'TARJETA_DEBITO')].ventas").value(3900.0))
+				.andExpect(jsonPath("$[?(@.medioPago == 'TRANSFERENCIA_MERCADOPAGO')].senias").value(14000.0))
+				.andExpect(jsonPath("$[?(@.medioPago == 'TRANSFERENCIA_MERCADOPAGO')].ventas").value(0.0));
+
+		mockMvc.perform(get("/caja/detalle")
+				.header("Authorization", "Bearer " + token)
+				.param("fechaDesde", hoy).param("fechaHasta", hoy))
+				.andExpect(jsonPath("$[?(@.origen == 'VENTA' && @.origenId == " + ventaId + ")]", org.hamcrest.Matchers.hasSize(2)))
+				.andExpect(jsonPath("$[?(@.origen == 'VENTA' && @.medioPago == 'EFECTIVO')].monto").value(10000.0))
+				.andExpect(jsonPath("$[?(@.origen == 'VENTA' && @.medioPago == 'TARJETA_DEBITO')].monto").value(3900.0));
+
+		// El historial que ve el vendedor tambien muestra las dos partes.
+		mockMvc.perform(get("/ventas/search/findByAll")
+				.header("Authorization", "Bearer " + vendedorToken))
+				.andExpect(jsonPath("$[?(@.id == " + ventaId + ")].segundoMedioPago").value("TARJETA_DEBITO"))
+				.andExpect(jsonPath("$[?(@.id == " + ventaId + ")].montoSegundoMedio").value(3900.0));
+	}
+
+	@Test
+	void elPagoDivididoNecesitaDosMediosDistintos() throws Exception {
+		mockMvc.perform(post("/ventas")
+				.header("Authorization", "Bearer " + vendedorToken)
+				.contentType(MediaType.APPLICATION_JSON)
+				.content(ventaDividida(null, 1000, "EFECTIVO", "EFECTIVO", 300.0)))
+				.andExpect(status().isBadRequest());
+		mockMvc.perform(post("/ventas")
+				.header("Authorization", "Bearer " + vendedorToken)
+				.contentType(MediaType.APPLICATION_JSON)
+				.content(ventaDividida(null, 1000, "EFECTIVO", "CHEQUE", 300.0)))
+				.andExpect(status().isBadRequest());
+	}
+
+	/** La parte del segundo medio va de mas de cero a menos de lo que se cobra. */
+	@Test
+	void laParteDelSegundoMedioTieneQueSerMenorQueLoCobrado() throws Exception {
+		for (Double monto : new Double[] { null, 0.0, 1000.0, 1500.0 }) {
+			mockMvc.perform(post("/ventas")
+					.header("Authorization", "Bearer " + vendedorToken)
+					.contentType(MediaType.APPLICATION_JSON)
+					.content(ventaDividida(null, 1000, "EFECTIVO", "TARJETA_CREDITO", monto)))
+					.andExpect(status().isBadRequest());
+		}
+		// Con seña, lo cobrado es el resto: 600 de un ticket de 1000 con seña de 400.
+		int id = crearPedidoConPrecio(1000, 400);
+		mockMvc.perform(post("/ventas")
+				.header("Authorization", "Bearer " + vendedorToken)
+				.contentType(MediaType.APPLICATION_JSON)
+				.content(ventaDividida(id, 1000, "EFECTIVO", "TARJETA_CREDITO", 700.0)))
+				.andExpect(status().isBadRequest());
+	}
+
+	@Test
+	void sinSegundoMedioElMontoSeDescarta() throws Exception {
+		mockMvc.perform(post("/ventas")
+				.header("Authorization", "Bearer " + vendedorToken)
+				.contentType(MediaType.APPLICATION_JSON)
+				.content(ventaDividida(null, 1000, "EFECTIVO", null, null)
+						.replace("\"items\"", "\"montoSegundoMedio\":300,\"items\"")))
+				.andExpect(status().isCreated())
+				.andExpect(jsonPath("$.montoSegundoMedio").doesNotExist());
+
+		mockMvc.perform(get("/caja/resumen")
+				.header("Authorization", "Bearer " + token)
+				.param("fechaDesde", hoy).param("fechaHasta", hoy))
+				.andExpect(jsonPath("$[?(@.medioPago == 'EFECTIVO')].ventas").value(1000.0));
+	}
 }

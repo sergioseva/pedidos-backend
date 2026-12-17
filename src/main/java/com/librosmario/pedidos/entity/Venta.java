@@ -51,6 +51,17 @@ public class Venta {
 	private String medioPago;
 
 	/**
+	 * Pago dividido (V32): una parte por un segundo medio, por montoSegundoMedio; el medio
+	 * principal se queda con el resto de lo cobrado (total - seña - montoSegundoMedio). Los dos
+	 * null en una venta pagada por un solo medio.
+	 */
+	@Column(name = "ve_segundo_medio_pago", length = 40)
+	private String segundoMedioPago;
+
+	@Column(name = "ve_monto_segundo_medio")
+	private Double montoSegundoMedio;
+
+	/**
 	 * Who rang the sale up, denormalized so it survives the user being deleted. Not surfaced in the
 	 * UI yet, but recorded from the start: it costs nothing now and cannot be reconstructed later.
 	 */
@@ -138,6 +149,34 @@ public class Venta {
 
 	public void setMedioPago(String medioPago) {
 		this.medioPago = medioPago;
+	}
+
+	public String getSegundoMedioPago() {
+		return segundoMedioPago;
+	}
+
+	public void setSegundoMedioPago(String segundoMedioPago) {
+		this.segundoMedioPago = segundoMedioPago;
+	}
+
+	public Double getMontoSegundoMedio() {
+		return montoSegundoMedio;
+	}
+
+	public void setMontoSegundoMedio(Double montoSegundoMedio) {
+		this.montoSegundoMedio = montoSegundoMedio;
+	}
+
+	/** Lo cobrado al registrar la venta, sin la seña que ya entro con el pedido. */
+	@com.fasterxml.jackson.annotation.JsonIgnore
+	public double getCobrado() {
+		return (total == null ? 0 : total) - (senia == null ? 0 : senia);
+	}
+
+	/** Lo que entro por el medio principal: lo cobrado menos la parte del segundo medio. */
+	@com.fasterxml.jackson.annotation.JsonIgnore
+	public double getMontoMedioPrincipal() {
+		return Math.round((getCobrado() - (montoSegundoMedio == null ? 0 : montoSegundoMedio)) * 100) / 100d;
 	}
 
 	public String getUsuario() {

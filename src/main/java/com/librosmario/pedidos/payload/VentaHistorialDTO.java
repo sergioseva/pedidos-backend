@@ -22,6 +22,8 @@ public class VentaHistorialDTO {
 	private final Double senia;
 	private final Integer pedidoId;
 	private final String medioPago;
+	private final String segundoMedioPago;
+	private final Double montoSegundoMedio;
 	private final String observaciones;
 	private final String usuario;
 	private final List<Item> items;
@@ -34,6 +36,8 @@ public class VentaHistorialDTO {
 		this.senia = venta.getSenia();
 		this.pedidoId = venta.getPedidoId();
 		this.medioPago = venta.getMedioPago();
+		this.segundoMedioPago = venta.getSegundoMedioPago();
+		this.montoSegundoMedio = venta.getMontoSegundoMedio();
 		this.observaciones = venta.getObservaciones();
 		this.usuario = venta.getUsuario();
 		this.items = venta.getItems().stream().map(Item::new).toList();
@@ -65,6 +69,14 @@ public class VentaHistorialDTO {
 
 	public String getMedioPago() {
 		return medioPago;
+	}
+
+	public String getSegundoMedioPago() {
+		return segundoMedioPago;
+	}
+
+	public Double getMontoSegundoMedio() {
+		return montoSegundoMedio;
 	}
 
 	public String getObservaciones() {

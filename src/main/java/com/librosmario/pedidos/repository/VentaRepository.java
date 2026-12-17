@@ -60,11 +60,17 @@ public interface VentaRepository extends JpaRepository<Venta, Integer>, JpaSpeci
 
 	/**
 	 * Lo que entro por un medio de pago puntual con las ventas, para el resumen de Caja: el ticket
-	 * menos la seña del pedido que se retiro, porque esa parte ya entro el dia del pedido. No hay
-	 * join, es seguro sumar ve_total.
+	 * menos la seña del pedido que se retiro, porque esa parte ya entro el dia del pedido. Con pago
+	 * dividido, el medio principal suma eso menos la parte del segundo, y el segundo suma su parte.
+	 * No hay join, es seguro sumar ve_total.
 	 */
-	@Query("SELECT coalesce(sum(v.total - coalesce(v.senia, 0D)), 0D) FROM Venta v"
-			+ " WHERE v.medioPago = :medioPago AND v.fecha >= :desde AND v.fecha <= :hasta")
+	@Query("SELECT coalesce(sum("
+			+ " CASE WHEN v.medioPago = :medioPago"
+			+ "   THEN v.total - coalesce(v.senia, 0D) - coalesce(v.montoSegundoMedio, 0D) ELSE 0D END"
+			+ " + CASE WHEN v.segundoMedioPago = :medioPago THEN coalesce(v.montoSegundoMedio, 0D) ELSE 0D END"
+			+ " ), 0D) FROM Venta v"
+			+ " WHERE (v.medioPago = :medioPago OR v.segundoMedioPago = :medioPago)"
+			+ "   AND v.fecha >= :desde AND v.fecha <= :hasta")
 	Double totalPorMedioPago(@Param("medioPago") String medioPago, @Param("desde") LocalDateTime desde,
 			@Param("hasta") LocalDateTime hasta);
 
