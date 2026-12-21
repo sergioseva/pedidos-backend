@@ -22,6 +22,11 @@ public class VentaConsignacionDTO {
 	private final boolean pagado;
 	/** Lo que el comercio ya pago: con pagos parciales, puede haber algo cobrado sin estar pago. */
 	private final double cobrado;
+	/**
+	 * La comision del comercio congelada en el remito (0-100). Lo que se le cobra es el total menos
+	 * eso (getNeto): el total solo, de tapa, se leia como si hubiera entrado entero a Caja.
+	 */
+	private final double comision;
 	private final List<Item> items = new ArrayList<>();
 	private double total;
 
@@ -32,6 +37,8 @@ public class VentaConsignacionDTO {
 				: primero.getRi_remito_re().getRe_comercio_cm().getDescripcion();
 		this.pagado = primero.getRi_remito_re().isPagado();
 		this.cobrado = primero.getRi_remito_re().getCobrado();
+		Double com = primero.getRi_remito_re().getRe_comision();
+		this.comision = com == null ? 0d : com;
 	}
 
 	public void agregar(RemitoItem item, boolean contable) {
@@ -66,6 +73,15 @@ public class VentaConsignacionDTO {
 
 	public double getTotal() {
 		return Math.round(total * 100d) / 100d;
+	}
+
+	public double getComision() {
+		return comision;
+	}
+
+	/** Lo que paga el comercio, lo mismo que entra a Caja: el total menos su comision. */
+	public double getNeto() {
+		return Math.round(total * (100d - comision)) / 100d;
 	}
 
 	public static class Item {
