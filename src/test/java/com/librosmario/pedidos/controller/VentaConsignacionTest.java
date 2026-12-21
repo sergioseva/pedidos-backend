@@ -67,6 +67,9 @@ public class VentaConsignacionTest {
 				.andExpect(jsonPath("$[?(@.remitoId == 10)].comercio").value("Zz Comercio Cierre Test"))
 				.andExpect(jsonPath("$[?(@.remitoId == 10)].pagado").value(true))
 				.andExpect(jsonPath("$[?(@.remitoId == 10)].total").value(3000.0))
+				// Lo que de verdad entra: el comercio se queda con el 20%.
+				.andExpect(jsonPath("$[?(@.remitoId == 10)].comision").value(20.0))
+				.andExpect(jsonPath("$[?(@.remitoId == 10)].neto").value(2400.0))
 				.andExpect(jsonPath("$[?(@.remitoId == 10)].items[0].libro").value("El Principito"))
 				.andExpect(jsonPath("$[?(@.remitoId == 10)].items[0].facturado").value(false));
 		// Las entregas no son ventas.
