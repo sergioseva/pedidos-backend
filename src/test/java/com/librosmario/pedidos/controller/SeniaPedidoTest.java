@@ -311,10 +311,24 @@ public class SeniaPedidoTest {
 	}
 
 	private String ventaDividida(Integer pedidoId, double precio, String medio, String segundo, Double monto) {
+		return ventaDividida(pedidoId, precio, precio, medio, segundo, monto);
+	}
+
+	/** El principal paga lo que falta para llegar a cobrado. */
+	private String ventaDividida(Integer pedidoId, double precio, double cobrado, String medio, String segundo,
+			Double monto) {
 		String pedido = pedidoId == null ? "" : "\"pedidoId\":" + pedidoId + ",";
-		String dividido = segundo == null ? "" : "\"segundoMedioPago\":\"" + segundo + "\","
-				+ (monto == null ? "" : "\"montoSegundoMedio\":" + monto + ",");
-		return "{\"medioPago\":\"" + medio + "\"," + pedido + dividido + "\"items\":[{\"isbn\":\"1\","
+		String otros = segundo == null ? "" : otroPago(segundo, monto);
+		return ventaConOtrosPagos(pedido, precio, medio, cobrado - (monto == null ? 0 : monto), otros);
+	}
+
+	private String otroPago(String medio, Double monto) {
+		return "{\"medioPago\":\"" + medio + "\",\"monto\":" + monto + "}";
+	}
+
+	private String ventaConOtrosPagos(String pedido, double precio, String medio, Double principal, String otros) {
+		return "{\"medioPago\":\"" + medio + "\"," + pedido + "\"montoPrincipal\":" + principal + ",\"otrosPagos\":[" + otros + "],"
+				+ "\"items\":[{\"isbn\":\"1\","
 				+ "\"libro\":\"Libro\",\"cantidad\":1,\"precio\":" + precio + "}]}";
 	}
 
@@ -328,11 +342,11 @@ public class SeniaPedidoTest {
 		String resp = mockMvc.perform(post("/ventas")
 				.header("Authorization", "Bearer " + vendedorToken)
 				.contentType(MediaType.APPLICATION_JSON)
-				.content(ventaDividida(id, 27900, "EFECTIVO", "TARJETA_DEBITO", 3900.0)))
+				.content(ventaDividida(id, 27900, 13900, "EFECTIVO", "TARJETA_DEBITO", 3900.0)))
 				.andExpect(status().isCreated())
 				.andExpect(jsonPath("$.senia").value(14000.0))
-				.andExpect(jsonPath("$.segundoMedioPago").value("TARJETA_DEBITO"))
-				.andExpect(jsonPath("$.montoSegundoMedio").value(3900.0))
+				.andExpect(jsonPath("$.otrosPagos[0].medioPago").value("TARJETA_DEBITO"))
+				.andExpect(jsonPath("$.otrosPagos[0].monto").value(3900.0))
 				.andReturn().getResponse().getContentAsString();
 		int ventaId = JsonPath.read(resp, "$.id");
 
@@ -354,8 +368,8 @@ public class SeniaPedidoTest {
 		// El historial que ve el vendedor tambien muestra las dos partes.
 		mockMvc.perform(get("/ventas/search/findByAll")
 				.header("Authorization", "Bearer " + vendedorToken))
-				.andExpect(jsonPath("$[?(@.id == " + ventaId + ")].segundoMedioPago").value("TARJETA_DEBITO"))
-				.andExpect(jsonPath("$[?(@.id == " + ventaId + ")].montoSegundoMedio").value(3900.0));
+				.andExpect(jsonPath("$[?(@.id == " + ventaId + ")].otrosPagos[0].medioPago").value("TARJETA_DEBITO"))
+				.andExpect(jsonPath("$[?(@.id == " + ventaId + ")].otrosPagos[0].monto").value(3900.0));
 	}
 
 	// --- descuento en plata ------------------------------------------------------------------
@@ -487,7 +501,7 @@ public class SeniaPedidoTest {
 		mockMvc.perform(post("/ventas")
 				.header("Authorization", "Bearer " + vendedorToken)
 				.contentType(MediaType.APPLICATION_JSON)
-				.content(ventaDividida(id, 1000, "EFECTIVO", "TARJETA_CREDITO", 700.0)))
+				.content(ventaDividida(id, 1000, 600, "EFECTIVO", "TARJETA_CREDITO", 700.0)))
 				.andExpect(status().isBadRequest());
 	}
 
@@ -499,11 +513,108 @@ public class SeniaPedidoTest {
 				.content(ventaDividida(null, 1000, "EFECTIVO", null, null)
 						.replace("\"items\"", "\"montoSegundoMedio\":300,\"items\"")))
 				.andExpect(status().isCreated())
-				.andExpect(jsonPath("$.montoSegundoMedio").doesNotExist());
+				.andExpect(jsonPath("$.otrosPagos").isEmpty());
 
 		mockMvc.perform(get("/caja/resumen")
 				.header("Authorization", "Bearer " + token)
 				.param("fechaDesde", hoy).param("fechaHasta", hoy))
 				.andExpect(jsonPath("$[?(@.medioPago == 'EFECTIVO')].ventas").value(1000.0));
+	}
+
+	private org.springframework.test.web.servlet.ResultActions vender(String cuerpo) throws Exception {
+		return mockMvc.perform(post("/ventas")
+				.header("Authorization", "Bearer " + vendedorToken)
+				.contentType(MediaType.APPLICATION_JSON)
+				.content(cuerpo));
+	}
+
+	/** Efectivo, credito y debito en la misma venta: cada parte en su medio y el resto al principal. */
+	@Test
+	void unaVentaSePuedePagarConMasDeDosMedios() throws Exception {
+		double efectivo = numero("/caja/resumen", "x", "", "$[?(@.medioPago == 'EFECTIVO')].ventas");
+		double credito = numero("/caja/resumen", "x", "", "$[?(@.medioPago == 'TARJETA_CREDITO')].ventas");
+		double debito = numero("/caja/resumen", "x", "", "$[?(@.medioPago == 'TARJETA_DEBITO')].ventas");
+
+		String resp = vender(ventaConOtrosPagos("", 10000, "EFECTIVO", 4499.5,
+				otroPago("TARJETA_CREDITO", 3000.0) + "," + otroPago("TARJETA_DEBITO", 2500.5)))
+				.andExpect(status().isCreated())
+				.andExpect(jsonPath("$.total").value(10000.0))
+				.andExpect(jsonPath("$.otrosPagos.length()").value(2))
+				.andReturn().getResponse().getContentAsString();
+		int ventaId = JsonPath.read(resp, "$.id");
+
+		// Una venta normal en debito el mismo dia: lo suyo se suma a la parte de la otra.
+		vender(venta("TARJETA_DEBITO", null, 1000)).andExpect(status().isCreated());
+
+		org.junit.jupiter.api.Assertions.assertEquals(efectivo + 4499.5,
+				numero("/caja/resumen", "x", "", "$[?(@.medioPago == 'EFECTIVO')].ventas"), 0.001);
+		org.junit.jupiter.api.Assertions.assertEquals(credito + 3000,
+				numero("/caja/resumen", "x", "", "$[?(@.medioPago == 'TARJETA_CREDITO')].ventas"), 0.001);
+		org.junit.jupiter.api.Assertions.assertEquals(debito + 3500.5,
+				numero("/caja/resumen", "x", "", "$[?(@.medioPago == 'TARJETA_DEBITO')].ventas"), 0.001);
+
+		String fila = "$[?(@.origen == 'VENTA' && @.origenId == " + ventaId + " && @.medioPago == '";
+		mockMvc.perform(get("/caja/detalle")
+				.header("Authorization", "Bearer " + token)
+				.param("fechaDesde", hoy).param("fechaHasta", hoy))
+				.andExpect(jsonPath("$[?(@.origen == 'VENTA' && @.origenId == " + ventaId + ")]",
+						org.hamcrest.Matchers.hasSize(3)))
+				.andExpect(jsonPath(fila + "EFECTIVO')].monto").value(4499.5))
+				.andExpect(jsonPath(fila + "TARJETA_CREDITO')].monto").value(3000.0))
+				.andExpect(jsonPath(fila + "TARJETA_DEBITO')].monto").value(2500.5));
+	}
+
+	/** Cada parte sola entra, pero juntas llegan a todo lo cobrado; y ningun medio se repite. */
+	@Test
+	void losOtrosMediosNoSeRepitenNiSumanTodoLoCobrado() throws Exception {
+		vender(ventaConOtrosPagos("", 1000, "EFECTIVO", 0.0,
+				otroPago("TARJETA_CREDITO", 600.0) + "," + otroPago("TARJETA_DEBITO", 400.0)))
+				.andExpect(status().isBadRequest());
+		vender(ventaConOtrosPagos("", 1000, "EFECTIVO", 500.0,
+				otroPago("TARJETA_CREDITO", 200.0) + "," + otroPago("TARJETA_CREDITO", 300.0)))
+				.andExpect(status().isBadRequest());
+	}
+
+	/**
+	 * Caso real: a cobrar 85800 (125800 con seña de 40000), 20000 con tarjeta y nada mas. Se
+	 * registraba igual, con los 65800 que faltaban anotados en efectivo.
+	 */
+	@Test
+	void losMediosTienenQueSumarExactamenteLoQueSeCobra() throws Exception {
+		int id = crearPedidoConPrecio(125800, 40000);
+		String pedido = "\"pedidoId\":" + id + ",";
+		String tarjeta = otroPago("TARJETA_CREDITO", 20000.0);
+		for (Double efectivo : new Double[] { null, 0.0, 65799.99, 65800.01, 105800.0 }) {
+			vender(ventaConOtrosPagos(pedido, 125800, "EFECTIVO", efectivo, tarjeta))
+					.andExpect(status().isBadRequest());
+		}
+		vender(ventaConOtrosPagos(pedido, 125800, "EFECTIVO", 65800.0, tarjeta))
+				.andExpect(status().isCreated());
+	}
+
+	/** Una pestaña abierta desde antes de actualizar manda el formato viejo: no se pierde la parte. */
+	@Test
+	void elFormatoAnteriorDePagoDivididoSigueEntrando() throws Exception {
+		vender(venta("EFECTIVO", null, 1000).replace("\"items\"",
+				"\"segundoMedioPago\":\"TARJETA_DEBITO\",\"montoSegundoMedio\":300,\"items\""))
+				.andExpect(status().isCreated())
+				.andExpect(jsonPath("$.otrosPagos[0].medioPago").value("TARJETA_DEBITO"))
+				.andExpect(jsonPath("$.otrosPagos[0].monto").value(300.0))
+				.andExpect(jsonPath("$.segundoMedioPago").doesNotExist());
+	}
+
+	@Test
+	void borrarUnaVentaBorraSusPagos() throws Exception {
+		String resp = vender(ventaDividida(null, 1000, "EFECTIVO", "TARJETA_DEBITO", 300.0))
+				.andExpect(status().isCreated()).andReturn().getResponse().getContentAsString();
+		int ventaId = JsonPath.read(resp, "$.id");
+
+		mockMvc.perform(org.springframework.test.web.servlet.request.MockMvcRequestBuilders.delete("/ventas/" + ventaId)
+				.header("Authorization", "Bearer " + token))
+				.andExpect(status().isNoContent());
+		mockMvc.perform(get("/caja/detalle")
+				.header("Authorization", "Bearer " + token)
+				.param("fechaDesde", hoy).param("fechaHasta", hoy))
+				.andExpect(jsonPath("$[?(@.origen == 'VENTA' && @.origenId == " + ventaId + ")]").isEmpty());
 	}
 }

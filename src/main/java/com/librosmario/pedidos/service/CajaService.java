@@ -26,6 +26,7 @@ import com.librosmario.pedidos.entity.MovimientoSocio;
 import com.librosmario.pedidos.entity.Pedido;
 import com.librosmario.pedidos.entity.Recibo;
 import com.librosmario.pedidos.entity.Venta;
+import com.librosmario.pedidos.entity.VentaPago;
 import com.librosmario.pedidos.exception.BadRequestException;
 import com.librosmario.pedidos.exception.ResourceNotFoundException;
 import com.librosmario.pedidos.entity.Remito;
@@ -165,7 +166,7 @@ public class CajaService {
 		List<ResumenCajaDTO> resultado = new ArrayList<>();
 		for (String medio : MedioPago.VALORES) {
 			// Ya viene sin la seña de los pedidos que se retiraron: esa parte entra en la columna senias.
-			double ventas = redondear(nz(ventaRepository.totalPorMedioPago(medio, periodo.desdeVenta, periodo.hastaVenta)));
+			double ventas = redondear(ventaRepository.totalPorMedioPago(medio, periodo.desdeVenta, periodo.hastaVenta));
 			double senias = redondear(nz(pedidoRepository.totalSeniaPorMedio(medio, periodo.desdeVenta,
 					periodo.hastaVenta)));
 			double consignacion = redondear(nz(reciboRepository.totalCobradoPorTipoYMedio(
@@ -204,17 +205,13 @@ public class CajaService {
 			double senia = nz(venta.getSenia());
 			String descripcion = "Venta #" + venta.getId()
 					+ (senia > 0 ? " (descuenta seña del pedido #" + venta.getPedidoId() + ")" : "");
-			if (venta.getSegundoMedioPago() == null) {
+			// Pago con varios medios: una fila por medio, cada una con su parte.
+			String dividido = venta.getOtrosPagos().isEmpty() ? "" : " - pago dividido";
+			resultado.add(new DetalleCajaDTO(DetalleCajaDTO.ORIGEN_VENTA, aFechaHora(venta.getFecha()),
+					venta.getMedioPago(), descripcion + dividido, venta.getMontoMedioPrincipal(), venta.getId()));
+			for (VentaPago pago : venta.getOtrosPagos()) {
 				resultado.add(new DetalleCajaDTO(DetalleCajaDTO.ORIGEN_VENTA, aFechaHora(venta.getFecha()),
-						venta.getMedioPago(), descripcion, redondear(nz(venta.getTotal()) - senia), venta.getId()));
-			} else {
-				// Pago dividido: una fila por medio, cada una con su parte.
-				resultado.add(new DetalleCajaDTO(DetalleCajaDTO.ORIGEN_VENTA, aFechaHora(venta.getFecha()),
-						venta.getMedioPago(), descripcion + " - pago dividido", venta.getMontoMedioPrincipal(),
-						venta.getId()));
-				resultado.add(new DetalleCajaDTO(DetalleCajaDTO.ORIGEN_VENTA, aFechaHora(venta.getFecha()),
-						venta.getSegundoMedioPago(), descripcion + " - pago dividido",
-						redondear(nz(venta.getMontoSegundoMedio())), venta.getId()));
+						pago.getMedioPago(), descripcion + dividido, redondear(nz(pago.getMonto())), venta.getId()));
 			}
 		}
 		for (Pedido pedido : pedidoRepository.buscarSeniasEnRango(periodo.desdeVenta, periodo.hastaVenta)) {

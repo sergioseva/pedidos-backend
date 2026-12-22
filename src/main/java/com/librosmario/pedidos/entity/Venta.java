@@ -4,6 +4,10 @@ import java.time.LocalDateTime;
 import java.util.ArrayList;
 import java.util.List;
 
+import org.hibernate.annotations.BatchSize;
+
+import com.fasterxml.jackson.annotation.JsonProperty;
+
 import jakarta.persistence.CascadeType;
 import jakarta.persistence.Column;
 import jakarta.persistence.Entity;
@@ -14,7 +18,9 @@ import jakarta.persistence.Index;
 import jakarta.persistence.JoinColumn;
 import jakarta.persistence.ManyToOne;
 import jakarta.persistence.OneToMany;
+import jakarta.persistence.OrderBy;
 import jakarta.persistence.Table;
+import jakarta.persistence.Transient;
 
 /**
  * A counter sale: one ticket, many lines. Independent of Pedido -- an order is a special request
@@ -59,14 +65,35 @@ public class Venta {
 	private String medioPago;
 
 	/**
-	 * Pago dividido (V32): una parte por un segundo medio, por montoSegundoMedio; el medio
-	 * principal se queda con el resto de lo cobrado (total - seña - montoSegundoMedio). Los dos
-	 * null en una venta pagada por un solo medio.
+	 * Los otros medios con los que se pago, cada uno con su parte (V35). El medio principal se queda
+	 * con el resto de lo cobrado (total - seña - la suma de estas partes). Vacia en una venta pagada
+	 * por un solo medio. BatchSize: el detalle de Caja y el historial la leen venta por venta.
 	 */
-	@Column(name = "ve_segundo_medio_pago", length = 40)
+	@OneToMany(mappedBy = "venta", cascade = CascadeType.ALL, orphanRemoval = true)
+	@OrderBy("id")
+	@BatchSize(size = 100)
+	private List<VentaPago> otrosPagos = new ArrayList<>();
+
+	/**
+	 * Solo de entrada: cuanto se paga con el medio principal cuando hay otros. No se guarda (es el
+	 * resto de lo cobrado), pero se exige para comprobar que lo cargado suma lo que se cobra: sin
+	 * esto, lo que faltara iba a parar al principal sin que nadie lo hubiera confirmado.
+	 */
+	@Transient
+	@JsonProperty(access = JsonProperty.Access.WRITE_ONLY)
+	private Double montoPrincipal;
+
+	/**
+	 * Solo de entrada: como mandaba el pago dividido la pantalla anterior a V35. Una pestaña abierta
+	 * desde antes de actualizar lo sigue mandando asi, e ignorarlo anotaria todo en el medio
+	 * principal sin avisar. VentaService lo pasa a {@link #otrosPagos}.
+	 */
+	@Transient
+	@JsonProperty(access = JsonProperty.Access.WRITE_ONLY)
 	private String segundoMedioPago;
 
-	@Column(name = "ve_monto_segundo_medio")
+	@Transient
+	@JsonProperty(access = JsonProperty.Access.WRITE_ONLY)
 	private Double montoSegundoMedio;
 
 	/**
@@ -159,6 +186,22 @@ public class Venta {
 		this.medioPago = medioPago;
 	}
 
+	public List<VentaPago> getOtrosPagos() {
+		return otrosPagos;
+	}
+
+	public void setOtrosPagos(List<VentaPago> otrosPagos) {
+		this.otrosPagos = otrosPagos == null ? new ArrayList<>() : otrosPagos;
+	}
+
+	public Double getMontoPrincipal() {
+		return montoPrincipal;
+	}
+
+	public void setMontoPrincipal(Double montoPrincipal) {
+		this.montoPrincipal = montoPrincipal;
+	}
+
 	public String getSegundoMedioPago() {
 		return segundoMedioPago;
 	}
@@ -189,10 +232,11 @@ public class Venta {
 		return (total == null ? 0 : total) - (senia == null ? 0 : senia);
 	}
 
-	/** Lo que entro por el medio principal: lo cobrado menos la parte del segundo medio. */
+	/** Lo que entro por el medio principal: lo cobrado menos la parte de los otros medios. */
 	@com.fasterxml.jackson.annotation.JsonIgnore
 	public double getMontoMedioPrincipal() {
-		return Math.round((getCobrado() - (montoSegundoMedio == null ? 0 : montoSegundoMedio)) * 100) / 100d;
+		double otros = otrosPagos.stream().mapToDouble(p -> p.getMonto() == null ? 0 : p.getMonto()).sum();
+		return Math.round((getCobrado() - otros) * 100) / 100d;
 	}
 
 	public String getUsuario() {

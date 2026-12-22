@@ -69,19 +69,33 @@ public interface VentaRepository extends JpaRepository<Venta, Integer>, JpaSpeci
 	Double totalVendidoMostrador(@Param("desde") LocalDateTime desde, @Param("hasta") LocalDateTime hasta);
 
 	/**
-	 * Lo que entro por un medio de pago puntual con las ventas, para el resumen de Caja: el ticket
-	 * menos la seña del pedido que se retiro, porque esa parte ya entro el dia del pedido. Con pago
-	 * dividido, el medio principal suma eso menos la parte del segundo, y el segundo suma su parte.
-	 * No hay join, es seguro sumar ve_total.
+	 * Lo que entro por un medio de pago puntual con las ventas, para el resumen de Caja: lo cobrado
+	 * en las ventas que lo tienen de principal, menos lo que de esas se pago con otros medios, mas
+	 * las partes que se pagaron con el en ventas de otro principal. Son tres consultas y no un join:
+	 * unir ve_venta con sus pagos repetiria ve_total una vez por cada parte.
 	 */
-	@Query("SELECT coalesce(sum("
-			+ " CASE WHEN v.medioPago = :medioPago"
-			+ "   THEN v.total - coalesce(v.senia, 0D) - coalesce(v.montoSegundoMedio, 0D) ELSE 0D END"
-			+ " + CASE WHEN v.segundoMedioPago = :medioPago THEN coalesce(v.montoSegundoMedio, 0D) ELSE 0D END"
-			+ " ), 0D) FROM Venta v"
-			+ " WHERE (v.medioPago = :medioPago OR v.segundoMedioPago = :medioPago)"
-			+ "   AND v.fecha >= :desde AND v.fecha <= :hasta")
-	Double totalPorMedioPago(@Param("medioPago") String medioPago, @Param("desde") LocalDateTime desde,
+	default double totalPorMedioPago(String medioPago, LocalDateTime desde, LocalDateTime hasta) {
+		return cobradoConPrincipal(medioPago, desde, hasta)
+				- otrosPagosDelPrincipal(medioPago, desde, hasta)
+				+ otrosPagosPorMedio(medioPago, desde, hasta);
+	}
+
+	/** El ticket menos la seña (que ya entro el dia del pedido) de las ventas con ese principal. */
+	@Query("SELECT coalesce(sum(v.total - coalesce(v.senia, 0D)), 0D) FROM Venta v"
+			+ " WHERE v.medioPago = :medioPago AND v.fecha >= :desde AND v.fecha <= :hasta")
+	double cobradoConPrincipal(@Param("medioPago") String medioPago, @Param("desde") LocalDateTime desde,
+			@Param("hasta") LocalDateTime hasta);
+
+	/** Lo que las ventas con ese principal cobraron por otros medios. */
+	@Query("SELECT coalesce(sum(p.monto), 0D) FROM VentaPago p JOIN p.venta v"
+			+ " WHERE v.medioPago = :medioPago AND v.fecha >= :desde AND v.fecha <= :hasta")
+	double otrosPagosDelPrincipal(@Param("medioPago") String medioPago, @Param("desde") LocalDateTime desde,
+			@Param("hasta") LocalDateTime hasta);
+
+	/** Las partes pagadas con ese medio en ventas que tienen otro de principal. */
+	@Query("SELECT coalesce(sum(p.monto), 0D) FROM VentaPago p JOIN p.venta v"
+			+ " WHERE p.medioPago = :medioPago AND v.fecha >= :desde AND v.fecha <= :hasta")
+	double otrosPagosPorMedio(@Param("medioPago") String medioPago, @Param("desde") LocalDateTime desde,
 			@Param("hasta") LocalDateTime hasta);
 
 	/** Las señas de pedido descontadas por las ventas del rango, para el cierre de caja. */

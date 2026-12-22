@@ -6,6 +6,7 @@ import java.util.List;
 import com.librosmario.pedidos.entity.Cliente;
 import com.librosmario.pedidos.entity.Venta;
 import com.librosmario.pedidos.entity.VentaItem;
+import com.librosmario.pedidos.entity.VentaPago;
 
 /**
  * Una venta para quien no es admin (un empleado en el mostrador): que se vendio, a quien, cuando y
@@ -22,8 +23,8 @@ public class VentaHistorialDTO {
 	private final Double senia;
 	private final Integer pedidoId;
 	private final String medioPago;
-	private final String segundoMedioPago;
-	private final Double montoSegundoMedio;
+	/** Los otros medios con los que se pago, con su parte; el principal se queda con el resto. */
+	private final List<VentaPago> otrosPagos;
 	private final String observaciones;
 	/** Descuento en plata sobre el ticket; total ya lo trae restado. */
 	private final Double descuento;
@@ -39,8 +40,7 @@ public class VentaHistorialDTO {
 		this.senia = venta.getSenia();
 		this.pedidoId = venta.getPedidoId();
 		this.medioPago = venta.getMedioPago();
-		this.segundoMedioPago = venta.getSegundoMedioPago();
-		this.montoSegundoMedio = venta.getMontoSegundoMedio();
+		this.otrosPagos = venta.getOtrosPagos();
 		this.observaciones = venta.getObservaciones();
 		this.usuario = venta.getUsuario();
 		this.items = venta.getItems().stream().map(Item::new).toList();
@@ -78,12 +78,8 @@ public class VentaHistorialDTO {
 		return medioPago;
 	}
 
-	public String getSegundoMedioPago() {
-		return segundoMedioPago;
-	}
-
-	public Double getMontoSegundoMedio() {
-		return montoSegundoMedio;
+	public List<VentaPago> getOtrosPagos() {
+		return otrosPagos;
 	}
 
 	public String getObservaciones() {
