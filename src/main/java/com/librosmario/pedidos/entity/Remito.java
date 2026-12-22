@@ -77,6 +77,13 @@ public class Remito {
 	 @Column(name="re_comision")
 	 Double re_comision;
 
+	 /**
+	  * Descuento en plata (no porcentaje) que se le hizo al comercio al liquidar, solo en remitos
+	  * de venta: se resta del neto despues de la comision. Congelado igual que re_comision.
+	  */
+	 @Column(name="re_descuento")
+	 Double re_descuento;
+
 	 @Column(name="re_observaciones")
 	 String re_observaciones;
 
@@ -147,6 +154,13 @@ public class Remito {
 		this.re_comision = re_comision;
 	}
 
+	public Double getRe_descuento() {
+		return re_descuento;
+	}
+	public void setRe_descuento(Double re_descuento) {
+		this.re_descuento = re_descuento;
+	}
+
 	public List<Recibo> getRecibos() {
 		return recibos;
 	}
@@ -182,8 +196,16 @@ public class Remito {
 		return Math.round(valor * 100d) / 100d;
 	}
 
-	/** Lo que el comercio efectivamente paga: total de tapa menos la comision congelada. */
+	/**
+	 * Lo que el comercio efectivamente paga: total de tapa menos la comision congelada, menos el
+	 * descuento en plata si se le hizo uno. Nunca negativo.
+	 */
 	public double getNetoAPagar() {
+		return Math.max(0d, getNetoSinDescuento() - (re_descuento == null ? 0d : re_descuento));
+	}
+
+	/** Total de tapa menos la comision: el tope de lo que se puede descontar. */
+	public double getNetoSinDescuento() {
 		double comision = re_comision == null ? 0d : re_comision;
 		return getTotal() * (100d - comision) / 100d;
 	}

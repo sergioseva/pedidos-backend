@@ -27,6 +27,8 @@ public class VentaConsignacionDTO {
 	 * eso (getNeto): el total solo, de tapa, se leia como si hubiera entrado entero a Caja.
 	 */
 	private final double comision;
+	/** Descuento en plata hecho al liquidar, restado del neto. */
+	private final double descuento;
 	private final List<Item> items = new ArrayList<>();
 	private double total;
 
@@ -39,6 +41,8 @@ public class VentaConsignacionDTO {
 		this.cobrado = primero.getRi_remito_re().getCobrado();
 		Double com = primero.getRi_remito_re().getRe_comision();
 		this.comision = com == null ? 0d : com;
+		Double desc = primero.getRi_remito_re().getRe_descuento();
+		this.descuento = desc == null ? 0d : desc;
 	}
 
 	public void agregar(RemitoItem item, boolean contable) {
@@ -79,9 +83,16 @@ public class VentaConsignacionDTO {
 		return comision;
 	}
 
-	/** Lo que paga el comercio, lo mismo que entra a Caja: el total menos su comision. */
+	public double getDescuento() {
+		return descuento;
+	}
+
+	/**
+	 * Lo que paga el comercio, lo mismo que entra a Caja: el total menos su comision y menos el
+	 * descuento en plata, si hubo.
+	 */
 	public double getNeto() {
-		return Math.round(total * (100d - comision)) / 100d;
+		return Math.max(0d, Math.round((total * (100d - comision) - descuento * 100d)) / 100d);
 	}
 
 	public static class Item {
