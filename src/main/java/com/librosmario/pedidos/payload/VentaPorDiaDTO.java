@@ -21,6 +21,21 @@ public class VentaPorDiaDTO {
 		this.total = total == null ? 0d : total;
 	}
 
+	private VentaPorDiaDTO(LocalDate fecha, long cantidadVentas, long unidades, double total) {
+		this.fecha = fecha;
+		this.cantidadVentas = cantidadVentas;
+		this.unidades = unidades;
+		this.total = total;
+	}
+
+	/** El mismo dia con los descuentos de ticket restados del total. */
+	public VentaPorDiaDTO menos(double descuentos) {
+		if (descuentos == 0d) {
+			return this;
+		}
+		return new VentaPorDiaDTO(fecha, cantidadVentas, unidades, Math.round((total - descuentos) * 100d) / 100d);
+	}
+
 	public LocalDate getFecha() {
 		return fecha;
 	}

@@ -70,6 +70,10 @@ public class LiquidacionConsignacionService {
 			throw new BadRequestException("No hay nada para liquidar: marque ejemplares vendidos o devueltos");
 		}
 		validarContraSaldo(comercio, lineas);
+		double descuento = descuentoPedido(liquidacion.getDescuento());
+		if (descuento > 0d && lineas.stream().allMatch(l -> l.getCantidadVendida() == 0)) {
+			throw new BadRequestException("Un descuento solo se puede hacer sobre ejemplares vendidos");
+		}
 
 		Date fecha = new Date();
 		Remito retiro = crearRemito(comercio, fecha, Remito.TIPO_RETIRO, liquidacion.getObservaciones(),
@@ -83,6 +87,14 @@ public class LiquidacionConsignacionService {
 		if (venta != null) {
 			// La comision se copia del comercio y queda congelada en el remito.
 			venta.setRe_comision(comercio.getComision());
+			if (descuento > 0d) {
+				if (descuento > venta.getNetoSinDescuento() + Remito.TOLERANCIA_PAGO) {
+					throw new BadRequestException(String.format(
+							"El descuento de $ %.2f supera el neto de la venta ($ %.2f)",
+							descuento, venta.getNetoSinDescuento()));
+				}
+				venta.setRe_descuento(descuento);
+			}
 			venta = remitoRepository.save(venta);
 			totalTapa = venta.getTotal();
 			neto = venta.getNetoAPagar();
@@ -105,7 +117,20 @@ public class LiquidacionConsignacionService {
 				reciboId,
 				totalTapa,
 				comercio.getComision() == null ? 0d : comercio.getComision(),
+				venta == null || venta.getRe_descuento() == null ? 0d : venta.getRe_descuento(),
 				neto);
+	}
+
+	/** El descuento es plata, redondeada al centavo: vacio es ninguno y negativo no tiene sentido. */
+	private double descuentoPedido(Double descuento) {
+		if (descuento == null) {
+			return 0d;
+		}
+		double redondeado = Math.round(descuento * 100d) / 100d;
+		if (redondeado < 0d) {
+			throw new BadRequestException("El descuento no puede ser negativo");
+		}
+		return redondeado;
 	}
 
 	/**

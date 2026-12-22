@@ -40,8 +40,16 @@ public class Venta {
 	@Column(name = "ve_fecha")
 	private LocalDateTime fecha;
 
+	/**
+	 * Lo que se vendio: la suma de las lineas menos el descuento (ve_descuento). Es lo que suman
+	 * Caja, el cierre y los reportes, asi que con esto ya descontado no hay que tocar cada consulta.
+	 */
 	@Column(name = "ve_total")
 	private Double total;
+
+	/** Descuento en plata (no porcentaje) sobre el ticket, V33. null o 0: sin descuento. */
+	@Column(name = "ve_descuento")
+	private Double descuento;
 
 	@Column(name = "ve_observaciones")
 	private String observaciones;
@@ -165,6 +173,14 @@ public class Venta {
 
 	public void setMontoSegundoMedio(Double montoSegundoMedio) {
 		this.montoSegundoMedio = montoSegundoMedio;
+	}
+
+	public Double getDescuento() {
+		return descuento;
+	}
+
+	public void setDescuento(Double descuento) {
+		this.descuento = descuento;
 	}
 
 	/** Lo cobrado al registrar la venta, sin la seña que ya entro con el pedido. */

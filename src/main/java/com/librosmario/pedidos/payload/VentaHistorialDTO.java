@@ -25,6 +25,8 @@ public class VentaHistorialDTO {
 	private final String segundoMedioPago;
 	private final Double montoSegundoMedio;
 	private final String observaciones;
+	/** Descuento en plata sobre el ticket; total ya lo trae restado. */
+	private final Double descuento;
 	private final String usuario;
 	private final List<Item> items;
 
@@ -33,6 +35,7 @@ public class VentaHistorialDTO {
 		this.fecha = venta.getFecha();
 		this.cliente = venta.getCliente();
 		this.total = venta.getTotal();
+		this.descuento = venta.getDescuento();
 		this.senia = venta.getSenia();
 		this.pedidoId = venta.getPedidoId();
 		this.medioPago = venta.getMedioPago();
@@ -53,6 +56,10 @@ public class VentaHistorialDTO {
 
 	public Cliente getCliente() {
 		return cliente;
+	}
+
+	public Double getDescuento() {
+		return descuento;
 	}
 
 	public Double getTotal() {

@@ -35,6 +35,16 @@ public interface VentaRepository extends JpaRepository<Venta, Integer>, JpaSpeci
 			+ " ORDER BY year(v.fecha) DESC, month(v.fecha) DESC, day(v.fecha) DESC")
 	List<VentaPorDiaDTO> ventasPorDia(@Param("desde") LocalDateTime desde, @Param("hasta") LocalDateTime hasta);
 
+	/** Descuentos de ticket por dia (anio, mes, dia, suma), para restarlos de ventasPorDia. */
+	@Query("SELECT year(v.fecha), month(v.fecha), day(v.fecha), sum(v.descuento) FROM Venta v"
+			+ " WHERE v.fecha >= :desde AND v.fecha <= :hasta AND v.descuento > 0"
+			+ " GROUP BY year(v.fecha), month(v.fecha), day(v.fecha)")
+	List<Object[]> descuentosPorDia(@Param("desde") LocalDateTime desde, @Param("hasta") LocalDateTime hasta);
+
+	/** Lo descontado en tickets del rango, para el resultado del mes. No hay join. */
+	@Query("SELECT coalesce(sum(v.descuento), 0D) FROM Venta v WHERE v.fecha >= :desde AND v.fecha <= :hasta")
+	Double totalDescuentos(@Param("desde") LocalDateTime desde, @Param("hasta") LocalDateTime hasta);
+
 	/** Tickets in a range. */
 	@Query("SELECT count(v) FROM Venta v WHERE v.fecha >= :desde AND v.fecha <= :hasta")
 	long contarVentas(@Param("desde") LocalDateTime desde, @Param("hasta") LocalDateTime hasta);

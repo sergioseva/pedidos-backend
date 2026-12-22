@@ -111,6 +111,82 @@ public class LiquidacionConsignacionTest {
 				.andExpect(jsonPath("$.netoAPagar").value(4000.0));
 	}
 
+	private String vendidosConDescuento(int vendidos, String descuento, String pago) {
+		return "{\"comercioId\":1," + pago + "\"descuento\":" + descuento + ",\"lineas\":[{"
+				+ "\"isbn\":\"978-1234567890\",\"nombreLibro\":\"El Principito\",\"precio\":1000.0,"
+				+ "\"cantidadVendida\":" + vendidos + ",\"cantidadDevuelta\":0}]}";
+	}
+
+	/** El descuento en plata se resta del neto ya descontada la comision, y queda en el remito. */
+	@Test
+	void unDescuentoEnPlataSeRestaDelNeto() throws Exception {
+		String respuesta = liquidar(vendidosConDescuento(3, "400", "\"registrarPago\":false,"))
+				.andExpect(status().isCreated())
+				.andExpect(jsonPath("$.totalTapa").value(3000.0))
+				.andExpect(jsonPath("$.descuento").value(400.0))
+				.andExpect(jsonPath("$.netoAPagar").value(2000.0))
+				.andReturn().getResponse().getContentAsString();
+		int remitoId = com.jayway.jsonpath.JsonPath.read(respuesta, "$.remitoVentaId");
+
+		mockMvc.perform(get("/remitos/" + remitoId)
+				.header("Authorization", "Bearer " + token))
+				.andExpect(status().isOk())
+				.andExpect(jsonPath("$.re_descuento").value(400.0))
+				.andExpect(jsonPath("$.saldo").value(2000.0))
+				.andExpect(jsonPath("$.pagado").value(false));
+	}
+
+	/** Pagando todo en el acto, el recibo sale por el neto con el descuento: el remito queda pago. */
+	@Test
+	void conDescuentoElPagoCompletoEsElNetoDescontado() throws Exception {
+		String respuesta = liquidar(vendidosConDescuento(3, "400",
+				"\"registrarPago\":true,\"medioPago\":\"EFECTIVO\","))
+				.andExpect(status().isCreated())
+				.andExpect(jsonPath("$.reciboId").isNumber())
+				.andReturn().getResponse().getContentAsString();
+		int remitoId = com.jayway.jsonpath.JsonPath.read(respuesta, "$.remitoVentaId");
+
+		mockMvc.perform(get("/remitos/" + remitoId)
+				.header("Authorization", "Bearer " + token))
+				.andExpect(jsonPath("$.cobrado").value(2000.0))
+				.andExpect(jsonPath("$.pagado").value(true));
+	}
+
+	@Test
+	void elDescuentoNoPuedeSuperarElNeto() throws Exception {
+		liquidar(vendidosConDescuento(3, "2400.01", "\"registrarPago\":false,"))
+				.andExpect(status().isBadRequest());
+	}
+
+	@Test
+	void elDescuentoNoPuedeSerNegativo() throws Exception {
+		liquidar(vendidosConDescuento(3, "-10", "\"registrarPago\":false,"))
+				.andExpect(status().isBadRequest());
+	}
+
+	@Test
+	void sinVendidosNoHayDescuento() throws Exception {
+		liquidar("{\"comercioId\":1,\"registrarPago\":false,\"descuento\":100,\"lineas\":[{"
+				+ "\"isbn\":\"978-1234567890\",\"nombreLibro\":\"El Principito\",\"precio\":1000.0,"
+				+ "\"cantidadVendida\":0,\"cantidadDevuelta\":2}]}")
+				.andExpect(status().isBadRequest());
+	}
+
+	/** Consulta de Ventas muestra el neto que de verdad paga el comercio, descuento incluido. */
+	@Test
+	void consultaDeVentasMuestraElNetoConDescuento() throws Exception {
+		String respuesta = liquidar(vendidosConDescuento(3, "400", "\"registrarPago\":false,"))
+				.andExpect(status().isCreated())
+				.andReturn().getResponse().getContentAsString();
+		int remitoId = com.jayway.jsonpath.JsonPath.read(respuesta, "$.remitoVentaId");
+
+		mockMvc.perform(get("/ventas/consignacion")
+				.header("Authorization", "Bearer " + token))
+				.andExpect(status().isOk())
+				.andExpect(jsonPath("$[?(@.remitoId == " + remitoId + ")].descuento").value(400.0))
+				.andExpect(jsonPath("$[?(@.remitoId == " + remitoId + ")].neto").value(2000.0));
+	}
+
 	@Test
 	void sinRegistrarPagoNoHayRecibo() throws Exception {
 		liquidar(linea(3, 0))

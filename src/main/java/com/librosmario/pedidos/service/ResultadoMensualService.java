@@ -46,8 +46,11 @@ public class ResultadoMensualService {
 		LocalDate primerDia = mesElegido.atDay(1);
 		LocalDate ultimoDia = mesElegido.atEndOfMonth();
 
+		// Las lineas no traen el descuento del ticket: sale entero de nuestro bolsillo (al proveedor
+		// se le paga lo mismo), asi que se resta de lo vendido de mostrador.
 		double ventasMostrador = redondear(nz(ventaRepository.totalVendidoMostrador(
-				primerDia.atStartOfDay(), ultimoDia.atTime(LocalTime.MAX))));
+				primerDia.atStartOfDay(), ultimoDia.atTime(LocalTime.MAX)))
+				- nz(ventaRepository.totalDescuentos(primerDia.atStartOfDay(), ultimoDia.atTime(LocalTime.MAX))));
 
 		Date desde = aFecha(primerDia);
 		Date hasta = aFechaFinDelDia(ultimoDia);

@@ -85,7 +85,7 @@ public class VentaService {
 			total += item.getCantidad() * item.getPrecio();
 		}
 
-		venta.setTotal(redondear(total));
+		venta.setTotal(redondear(total - aplicarDescuento(venta, redondear(total))));
 		aplicarSeniaDelPedido(venta);
 		validarPagoDividido(venta);
 		venta.setFecha(LocalDateTime.now());
@@ -95,6 +95,28 @@ public class VentaService {
 		logger.info("Venta {} registrada por '{}': {} items, total {}",
 				guardada.getId(), guardada.getUsuario(), guardada.getItems().size(), guardada.getTotal());
 		return guardada;
+	}
+
+	/**
+	 * Descuento en plata sobre el ticket: redondeado al centavo, no negativo y no mas que lo que
+	 * suman las lineas. Devuelve cuanto se descuenta (0 sin descuento) y lo deja en la venta.
+	 */
+	private double aplicarDescuento(Venta venta, double subtotal) {
+		Double descuento = venta.getDescuento();
+		if (descuento == null || descuento == 0d) {
+			venta.setDescuento(null);
+			return 0d;
+		}
+		double redondeado = redondear(descuento);
+		if (redondeado < 0d) {
+			throw new BadRequestException("El descuento no puede ser negativo");
+		}
+		if (redondeado > subtotal) {
+			throw new BadRequestException("El descuento ($" + redondeado
+					+ ") es mayor que el total de la venta ($" + subtotal + ")");
+		}
+		venta.setDescuento(redondeado);
+		return redondeado;
 	}
 
 	/**
@@ -282,8 +304,21 @@ public class VentaService {
 		return VentaReporteExcel.build(ventas);
 	}
 
+	/**
+	 * Las lineas no saben del descuento del ticket: se resta aparte, por dia, para que el total
+	 * de cada dia sea lo vendido de verdad (lo mismo que suma resumen() desde ve_total).
+	 */
 	public List<VentaPorDiaDTO> ventasPorDia(String fechaDesde, String fechaHasta) {
-		return repository.ventasPorDia(desde(fechaDesde), hasta(fechaHasta));
+		LocalDateTime desde = desde(fechaDesde);
+		LocalDateTime hasta = hasta(fechaHasta);
+		java.util.Map<java.time.LocalDate, Double> descuentos = new java.util.HashMap<>();
+		for (Object[] fila : repository.descuentosPorDia(desde, hasta)) {
+			descuentos.put(java.time.LocalDate.of(((Number) fila[0]).intValue(), ((Number) fila[1]).intValue(),
+					((Number) fila[2]).intValue()), ((Number) fila[3]).doubleValue());
+		}
+		return repository.ventasPorDia(desde, hasta).stream()
+				.map(d -> d.menos(descuentos.getOrDefault(d.getFecha(), 0d)))
+				.toList();
 	}
 
 	public VentaResumenDTO resumen(String fechaDesde, String fechaHasta) {

@@ -9,9 +9,11 @@ public class LiquidacionResultadoDTO {
 	private final double totalTapa;
 	private final double comision;
 	private final double netoAPagar;
+	private final double descuento;
 
 	public LiquidacionResultadoDTO(Integer remitoRetiroId, Integer remitoVentaId, Integer reciboId,
-			double totalTapa, double comision, double netoAPagar) {
+			double totalTapa, double comision, double descuento, double netoAPagar) {
+		this.descuento = descuento;
 		this.remitoRetiroId = remitoRetiroId;
 		this.remitoVentaId = remitoVentaId;
 		this.reciboId = reciboId;
@@ -38,6 +40,10 @@ public class LiquidacionResultadoDTO {
 
 	public double getComision() {
 		return comision;
+	}
+
+	public double getDescuento() {
+		return descuento;
 	}
 
 	public double getNetoAPagar() {

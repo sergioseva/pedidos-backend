@@ -13,6 +13,16 @@ public class LiquidacionConsignacionDTO {
 	private String medioPago;
 	/** Cuanto paga en el acto, si no es todo: vacio es el neto completo. */
 	private Double montoPago;
+	/** Descuento en plata que se le hace al comercio, restado del neto. Vacio o 0: ninguno. */
+	private Double descuento;
+
+	public Double getDescuento() {
+		return descuento;
+	}
+
+	public void setDescuento(Double descuento) {
+		this.descuento = descuento;
+	}
 
 	public Double getMontoPago() {
 		return montoPago;
