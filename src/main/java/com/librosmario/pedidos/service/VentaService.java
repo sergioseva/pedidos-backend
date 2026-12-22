@@ -123,9 +123,9 @@ public class VentaService {
 	}
 
 	/**
-	 * Pago con varios medios: cada uno de los otros medios lleva su parte y el principal se queda con
-	 * el resto. Ningun medio se repite, cada parte es mayor a cero y entre todas suman menos que lo
-	 * cobrado -- si fuera todo, al principal no le quedaria nada y sobra.
+	 * Pago con varios medios: ninguno se repite, cada uno lleva su monto (tambien el principal) y
+	 * entre todos suman exactamente lo que se cobra. Si no suma, se rechaza: completar la diferencia
+	 * con el principal registraba como cobrada plata que el cliente no habia pagado.
 	 */
 	private void validarOtrosPagos(Venta venta) {
 		pasarSegundoMedioAOtrosPagos(venta);
@@ -150,9 +150,17 @@ public class VentaService {
 			pago.setMonto(monto);
 			suma += monto;
 		}
-		if (!venta.getOtrosPagos().isEmpty() && redondear(suma) >= redondear(venta.getCobrado())) {
-			throw new BadRequestException(
-					"Lo que se paga con los otros medios tiene que ser menos que lo que se cobra");
+		if (venta.getOtrosPagos().isEmpty()) {
+			return;
+		}
+		double principal = redondear(venta.getMontoPrincipal() == null ? 0d : venta.getMontoPrincipal());
+		if (principal <= 0) {
+			throw new BadRequestException("Falta cuanto se paga con " + venta.getMedioPago());
+		}
+		double pagado = redondear(suma + principal);
+		double cobrado = redondear(venta.getCobrado());
+		if (pagado != cobrado) {
+			throw new BadRequestException("Los medios de pago suman $" + pagado + " y hay que cobrar $" + cobrado);
 		}
 	}
 
@@ -161,6 +169,9 @@ public class VentaService {
 		if (venta.getOtrosPagos().isEmpty() && venta.getSegundoMedioPago() != null
 				&& !venta.getSegundoMedioPago().isBlank()) {
 			venta.getOtrosPagos().add(new VentaPago(venta.getSegundoMedioPago(), venta.getMontoSegundoMedio()));
+			// Esa pantalla no mandaba el monto del principal: le mostraba el resto al operador.
+			venta.setMontoPrincipal(venta.getCobrado()
+					- (venta.getMontoSegundoMedio() == null ? 0d : venta.getMontoSegundoMedio()));
 		}
 	}
 

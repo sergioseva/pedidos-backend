@@ -75,6 +75,15 @@ public class Venta {
 	private List<VentaPago> otrosPagos = new ArrayList<>();
 
 	/**
+	 * Solo de entrada: cuanto se paga con el medio principal cuando hay otros. No se guarda (es el
+	 * resto de lo cobrado), pero se exige para comprobar que lo cargado suma lo que se cobra: sin
+	 * esto, lo que faltara iba a parar al principal sin que nadie lo hubiera confirmado.
+	 */
+	@Transient
+	@JsonProperty(access = JsonProperty.Access.WRITE_ONLY)
+	private Double montoPrincipal;
+
+	/**
 	 * Solo de entrada: como mandaba el pago dividido la pantalla anterior a V35. Una pestaña abierta
 	 * desde antes de actualizar lo sigue mandando asi, e ignorarlo anotaria todo en el medio
 	 * principal sin avisar. VentaService lo pasa a {@link #otrosPagos}.
@@ -183,6 +192,14 @@ public class Venta {
 
 	public void setOtrosPagos(List<VentaPago> otrosPagos) {
 		this.otrosPagos = otrosPagos == null ? new ArrayList<>() : otrosPagos;
+	}
+
+	public Double getMontoPrincipal() {
+		return montoPrincipal;
+	}
+
+	public void setMontoPrincipal(Double montoPrincipal) {
+		this.montoPrincipal = montoPrincipal;
 	}
 
 	public String getSegundoMedioPago() {
