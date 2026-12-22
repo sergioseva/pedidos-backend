@@ -358,6 +358,106 @@ public class SeniaPedidoTest {
 				.andExpect(jsonPath("$[?(@.id == " + ventaId + ")].montoSegundoMedio").value(3900.0));
 	}
 
+	// --- descuento en plata ------------------------------------------------------------------
+
+	private String ventaConDescuento(double precio, String descuento) {
+		return "{\"medioPago\":\"EFECTIVO\",\"descuento\":" + descuento + ",\"items\":[{\"isbn\":\"1\","
+				+ "\"libro\":\"Libro\",\"cantidad\":1,\"precio\":" + precio + "}]}";
+	}
+
+	private double numero(String url, String param, String valor, String path) throws Exception {
+		String resp = mockMvc.perform(get(url).header("Authorization", "Bearer " + token)
+				.param(param, valor).param("fechaDesde", hoy).param("fechaHasta", hoy))
+				.andReturn().getResponse().getContentAsString();
+		Object v;
+		try {
+			v = JsonPath.read(resp, path);
+		} catch (com.jayway.jsonpath.PathNotFoundException e) {
+			return 0d;
+		}
+		if (v instanceof java.util.List<?> l) {
+			return l.isEmpty() ? 0d : ((Number) l.get(0)).doubleValue();
+		}
+		return ((Number) v).doubleValue();
+	}
+
+	/**
+	 * Un libro de 1000 con 150 de descuento se vendio por 850: eso es el total, lo que entra a
+	 * Caja por su medio, lo que suman los reportes y lo que cuenta el resultado del mes.
+	 */
+	@Test
+	void unDescuentoEnPlataBajaElTotalYLoQueEntraACaja() throws Exception {
+		String mes = hoy.substring(0, 7);
+		double cajaAntes = numero("/caja/resumen", "x", "", "$[?(@.medioPago == 'EFECTIVO')].ventas");
+		double resultadoAntes = numero("/resultadomensual", "mes", mes, "$.ventasMostrador");
+		double resumenAntes = numero("/ventas/estadisticas/resumen", "x", "", "$.total");
+		double porDiaAntes = numero("/ventas/estadisticas/porDia", "x", "", "$[0].total");
+
+		String resp = mockMvc.perform(post("/ventas")
+				.header("Authorization", "Bearer " + vendedorToken)
+				.contentType(MediaType.APPLICATION_JSON)
+				.content(ventaConDescuento(1000, "150")))
+				.andExpect(status().isCreated())
+				.andExpect(jsonPath("$.total").value(850.0))
+				.andExpect(jsonPath("$.descuento").value(150.0))
+				.andReturn().getResponse().getContentAsString();
+		int ventaId = JsonPath.read(resp, "$.id");
+
+		org.junit.jupiter.api.Assertions.assertEquals(cajaAntes + 850,
+				numero("/caja/resumen", "x", "", "$[?(@.medioPago == 'EFECTIVO')].ventas"), 0.001);
+		org.junit.jupiter.api.Assertions.assertEquals(resultadoAntes + 850,
+				numero("/resultadomensual", "mes", mes, "$.ventasMostrador"), 0.001);
+		org.junit.jupiter.api.Assertions.assertEquals(resumenAntes + 850,
+				numero("/ventas/estadisticas/resumen", "x", "", "$.total"), 0.001);
+		org.junit.jupiter.api.Assertions.assertEquals(porDiaAntes + 850,
+				numero("/ventas/estadisticas/porDia", "x", "", "$[0].total"), 0.001);
+
+		// El historial del vendedor muestra el descuento.
+		mockMvc.perform(get("/ventas/search/findByAll")
+				.header("Authorization", "Bearer " + vendedorToken))
+				.andExpect(jsonPath("$[?(@.id == " + ventaId + ")].descuento").value(150.0))
+				.andExpect(jsonPath("$[?(@.id == " + ventaId + ")].total").value(850.0));
+	}
+
+	@Test
+	void elDescuentoNoPuedeSuperarLaVentaNiSerNegativo() throws Exception {
+		mockMvc.perform(post("/ventas")
+				.header("Authorization", "Bearer " + vendedorToken)
+				.contentType(MediaType.APPLICATION_JSON)
+				.content(ventaConDescuento(1000, "1000.01")))
+				.andExpect(status().isBadRequest());
+		mockMvc.perform(post("/ventas")
+				.header("Authorization", "Bearer " + vendedorToken)
+				.contentType(MediaType.APPLICATION_JSON)
+				.content(ventaConDescuento(1000, "-5")))
+				.andExpect(status().isBadRequest());
+	}
+
+	@Test
+	void unDescuentoEnCeroNoQuedaCargado() throws Exception {
+		mockMvc.perform(post("/ventas")
+				.header("Authorization", "Bearer " + vendedorToken)
+				.contentType(MediaType.APPLICATION_JSON)
+				.content(ventaConDescuento(1000, "0")))
+				.andExpect(status().isCreated())
+				.andExpect(jsonPath("$.total").value(1000.0))
+				.andExpect(jsonPath("$.descuento").doesNotExist());
+	}
+
+	/** Con seña: el descuento baja el total y lo que queda por cobrar es el total menos la seña. */
+	@Test
+	void conSeniaElDescuentoBajaLoQueFaltaCobrar() throws Exception {
+		int id = crearPedidoConPrecio(27900, 14000);
+		mockMvc.perform(post("/ventas")
+				.header("Authorization", "Bearer " + vendedorToken)
+				.contentType(MediaType.APPLICATION_JSON)
+				.content("{\"medioPago\":\"EFECTIVO\",\"pedidoId\":" + id + ",\"descuento\":900,"
+						+ "\"items\":[{\"isbn\":\"1\",\"libro\":\"Libro\",\"cantidad\":1,\"precio\":27900}]}"))
+				.andExpect(status().isCreated())
+				.andExpect(jsonPath("$.total").value(27000.0))
+				.andExpect(jsonPath("$.senia").value(14000.0));
+	}
+
 	@Test
 	void elPagoDivididoNecesitaDosMediosDistintos() throws Exception {
 		mockMvc.perform(post("/ventas")
