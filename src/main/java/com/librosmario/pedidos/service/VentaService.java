@@ -5,7 +5,9 @@ import java.time.LocalDateTime;
 import java.time.LocalTime;
 import java.time.format.DateTimeParseException;
 import java.util.Comparator;
+import java.util.HashSet;
 import java.util.List;
+import java.util.Set;
 
 import org.apache.logging.log4j.LogManager;
 import org.apache.logging.log4j.Logger;
@@ -23,6 +25,7 @@ import com.librosmario.pedidos.entity.MedioPago;
 import com.librosmario.pedidos.entity.Pedido;
 import com.librosmario.pedidos.entity.Venta;
 import com.librosmario.pedidos.entity.VentaItem;
+import com.librosmario.pedidos.entity.VentaPago;
 import com.librosmario.pedidos.exception.BadRequestException;
 import com.librosmario.pedidos.exception.ResourceNotFoundException;
 import com.librosmario.pedidos.payload.VentaPorDiaDTO;
@@ -87,7 +90,7 @@ public class VentaService {
 
 		venta.setTotal(redondear(total - aplicarDescuento(venta, redondear(total))));
 		aplicarSeniaDelPedido(venta);
-		validarPagoDividido(venta);
+		validarOtrosPagos(venta);
 		venta.setFecha(LocalDateTime.now());
 		venta.setUsuario(usuarioActual());
 
@@ -120,31 +123,45 @@ public class VentaService {
 	}
 
 	/**
-	 * Pago dividido: una parte por un segundo medio (distinto del principal) y el resto por el
-	 * principal. La parte del segundo tiene que ser mayor a cero y menor que lo cobrado -- si fuera
-	 * todo, la venta se paga por ese medio solo. Sin segundo medio, el monto se descarta.
+	 * Pago con varios medios: cada uno de los otros medios lleva su parte y el principal se queda con
+	 * el resto. Ningun medio se repite, cada parte es mayor a cero y entre todas suman menos que lo
+	 * cobrado -- si fuera todo, al principal no le quedaria nada y sobra.
 	 */
-	private void validarPagoDividido(Venta venta) {
-		if (venta.getSegundoMedioPago() == null || venta.getSegundoMedioPago().isBlank()) {
-			venta.setSegundoMedioPago(null);
-			venta.setMontoSegundoMedio(null);
-			return;
+	private void validarOtrosPagos(Venta venta) {
+		pasarSegundoMedioAOtrosPagos(venta);
+		Set<String> usados = new HashSet<>();
+		usados.add(venta.getMedioPago());
+		double suma = 0d;
+		for (VentaPago pago : venta.getOtrosPagos()) {
+			if (pago == null || pago.getMedioPago() == null || !MedioPago.VALORES.contains(pago.getMedioPago())) {
+				throw new BadRequestException("Medio de pago invalido: " + (pago == null ? null : pago.getMedioPago()));
+			}
+			if (!usados.add(pago.getMedioPago())) {
+				throw new BadRequestException("Los medios de pago tienen que ser distintos: se repite "
+						+ pago.getMedioPago());
+			}
+			double monto = redondear(pago.getMonto() == null ? 0d : pago.getMonto());
+			if (monto <= 0) {
+				throw new BadRequestException("Falta cuanto se paga con " + pago.getMedioPago());
+			}
+			// Igual que en los items: un id del navegador podria apuntar al pago de otra venta.
+			pago.setId(null);
+			pago.setVenta(venta);
+			pago.setMonto(monto);
+			suma += monto;
 		}
-		if (!MedioPago.VALORES.contains(venta.getSegundoMedioPago())) {
-			throw new BadRequestException("Medio de pago invalido: " + venta.getSegundoMedioPago());
+		if (!venta.getOtrosPagos().isEmpty() && redondear(suma) >= redondear(venta.getCobrado())) {
+			throw new BadRequestException(
+					"Lo que se paga con los otros medios tiene que ser menos que lo que se cobra");
 		}
-		if (venta.getSegundoMedioPago().equals(venta.getMedioPago())) {
-			throw new BadRequestException("Los dos medios de pago tienen que ser distintos");
+	}
+
+	/** Compatibilidad con la pantalla anterior a V35 (ver Venta.segundoMedioPago). */
+	private void pasarSegundoMedioAOtrosPagos(Venta venta) {
+		if (venta.getOtrosPagos().isEmpty() && venta.getSegundoMedioPago() != null
+				&& !venta.getSegundoMedioPago().isBlank()) {
+			venta.getOtrosPagos().add(new VentaPago(venta.getSegundoMedioPago(), venta.getMontoSegundoMedio()));
 		}
-		Double monto = venta.getMontoSegundoMedio();
-		if (monto == null || monto <= 0) {
-			throw new BadRequestException("Falta cuanto se paga con el segundo medio");
-		}
-		monto = redondear(monto);
-		if (monto >= redondear(venta.getCobrado())) {
-			throw new BadRequestException("Lo que se paga con el segundo medio tiene que ser menos que lo que se cobra");
-		}
-		venta.setMontoSegundoMedio(monto);
 	}
 
 	/**
