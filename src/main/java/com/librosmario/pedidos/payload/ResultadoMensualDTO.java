@@ -13,14 +13,16 @@ public class ResultadoMensualDTO {
 	private final double margenProveedorConsignacion;
 	private final double gastos;
 	private final double resultadoNeto;
+	private final PosicionDTO posicion;
 
 	public ResultadoMensualDTO(String mes, double ventasMostrador, double ingresoComercioConsignacion,
-			double margenProveedorConsignacion, double gastos) {
+			double margenProveedorConsignacion, double gastos, PosicionDTO posicion) {
 		this.mes = mes;
 		this.ventasMostrador = ventasMostrador;
 		this.ingresoComercioConsignacion = ingresoComercioConsignacion;
 		this.margenProveedorConsignacion = margenProveedorConsignacion;
 		this.gastos = gastos;
+		this.posicion = posicion;
 		this.resultadoNeto = ventasMostrador + ingresoComercioConsignacion + margenProveedorConsignacion - gastos;
 	}
 
@@ -42,6 +44,11 @@ public class ResultadoMensualDTO {
 
 	public double getGastos() {
 		return gastos;
+	}
+
+	/** Caja total y ganancia total al terminar el mes: una foto, no lo que paso en el mes. */
+	public PosicionDTO getPosicion() {
+		return posicion;
 	}
 
 	public double getResultadoNeto() {

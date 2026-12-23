@@ -103,6 +103,12 @@ public interface RemitoItemRepository extends JpaRepository<RemitoItem, Integer>
 	@Query("SELECT i FROM RemitoItem i WHERE i.ri_remito_item_k IN :ids")
 	List<RemitoItem> buscarPorId(@Param("ids") List<Integer> ids);
 
+	/** Igual que VentaItemRepository.sinFacturarHasta, para lo que vendieron los comercios. */
+	@Query("SELECT i FROM RemitoItem i JOIN i.ri_remito_re r LEFT JOIN i.factura f"
+			+ " WHERE r.re_tipo = 'VENTA_CONSIGNACION' AND i.cuentaProveedor IS NOT NULL AND r.re_fecha <= :hasta"
+			+ "   AND (f IS NULL OR f.fecha > :hasta)")
+	List<RemitoItem> sinFacturarHasta(@Param("hasta") Date hasta);
+
 	/** Lo ya asignado a cada factura ([facturaId, monto]), con la misma cuenta que RemitoItem.getMontoAFacturar. */
 	@Query("SELECT i.factura.id, sum(coalesce(i.ri_cantidad, 0) * coalesce(i.ri_precio_actual, i.ri_precio, 0D)"
 			+ " * (100D - coalesce(i.margenPct, 0D)) / 100D)"
