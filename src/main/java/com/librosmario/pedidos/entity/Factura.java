@@ -101,6 +101,10 @@ public class Factura {
 	@Transient
 	private double descuentoNotasCredito;
 
+	/** En una factura: lo que suman los libros que ya tiene asignados. Lo completa FacturaService. */
+	@Transient
+	private double montoAsignado;
+
 	/** En una nota de credito aplicada: el numero de la factura, para mostrarlo. Lo completa FacturaService. */
 	@Transient
 	private String aplicadaAFacturaNumero;
@@ -228,6 +232,14 @@ public class Factura {
 
 	public void setDescuentoNotasCredito(double descuentoNotasCredito) {
 		this.descuentoNotasCredito = descuentoNotasCredito;
+	}
+
+	public double getMontoAsignado() {
+		return montoAsignado;
+	}
+
+	public void setMontoAsignado(double montoAsignado) {
+		this.montoAsignado = montoAsignado;
 	}
 
 	/** Lo que sale (o salio) de verdad al pagarla: el monto menos las notas de credito aplicadas. */

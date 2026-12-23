@@ -32,6 +32,12 @@ public interface VentaItemRepository extends JpaRepository<VentaItem, Integer> {
 	/** Para no poder borrar una factura que ya tiene libros asignados. */
 	boolean existsByFacturaId(Integer facturaId);
 
+	/** Lo ya asignado a cada factura ([facturaId, monto]), con la misma cuenta que VentaItem.getMontoAFacturar. */
+	@Query("SELECT i.factura.id, sum(coalesce(i.cantidad, 0) * coalesce(i.precio, 0D)"
+			+ " * (100D - coalesce(i.margenPct, 0D)) / 100D)"
+			+ " FROM VentaItem i WHERE i.factura.id IN :facturaIds GROUP BY i.factura.id")
+	List<Object[]> montoAsignadoPorFactura(@Param("facturaIds") List<Integer> facturaIds);
+
 	/** Margen ganado por venta de proveedor en el mes, para el resultado mensual. Se reconoce al vender. */
 	@Query("SELECT i FROM VentaItem i JOIN i.venta v"
 			+ " WHERE i.cuentaProveedor IS NOT NULL AND v.fecha >= :desde AND v.fecha <= :hasta")

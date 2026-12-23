@@ -103,6 +103,12 @@ public interface RemitoItemRepository extends JpaRepository<RemitoItem, Integer>
 	@Query("SELECT i FROM RemitoItem i WHERE i.ri_remito_item_k IN :ids")
 	List<RemitoItem> buscarPorId(@Param("ids") List<Integer> ids);
 
+	/** Lo ya asignado a cada factura ([facturaId, monto]), con la misma cuenta que RemitoItem.getMontoAFacturar. */
+	@Query("SELECT i.factura.id, sum(coalesce(i.ri_cantidad, 0) * coalesce(i.ri_precio_actual, i.ri_precio, 0D)"
+			+ " * (100D - coalesce(i.margenPct, 0D)) / 100D)"
+			+ " FROM RemitoItem i WHERE i.factura.id IN :facturaIds GROUP BY i.factura.id")
+	List<Object[]> montoAsignadoPorFactura(@Param("facturaIds") List<Integer> facturaIds);
+
 	/** Para no poder borrar una factura que ya tiene ventas en consignacion asignadas. */
 	boolean existsByFacturaId(Integer facturaId);
 }

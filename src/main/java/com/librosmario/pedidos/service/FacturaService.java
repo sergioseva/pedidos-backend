@@ -60,12 +60,12 @@ public class FacturaService {
 
 	@Transactional(readOnly = true)
 	public List<Factura> buscar(String tipo, Integer cuentaProveedorId, Integer distribuidoraId) {
-		return completarNotasCredito(repository.buscar(tipo, cuentaProveedorId, distribuidoraId));
+		return completarMontoAsignado(completarNotasCredito(repository.buscar(tipo, cuentaProveedorId, distribuidoraId)));
 	}
 
 	@Transactional(readOnly = true)
 	public Factura findById(Integer id) {
-		return completarNotasCredito(List.of(buscarPorId(id))).get(0);
+		return completarMontoAsignado(completarNotasCredito(List.of(buscarPorId(id)))).get(0);
 	}
 
 	private Factura buscarPorId(Integer id) {
@@ -104,6 +104,26 @@ public class FacturaService {
 				factura.setDescuentoNotasCredito(redondear(descuentos.getOrDefault(factura.getId(), 0.0)));
 			}
 		}
+		return facturas;
+	}
+
+	/**
+	 * Completa cuanto suman los libros que cada factura ya tiene asignados: una factura se puede
+	 * asignar en mas de una tanda, y Pendientes de Facturar necesita saber cuanto falta de verdad.
+	 */
+	private List<Factura> completarMontoAsignado(List<Factura> facturas) {
+		List<Integer> ids = facturas.stream().filter(f -> !f.isNotaCredito()).map(Factura::getId).toList();
+		if (ids.isEmpty()) {
+			return facturas;
+		}
+		Map<Integer, Double> asignado = new HashMap<>();
+		for (Object[] fila : ventaItemRepository.montoAsignadoPorFactura(ids)) {
+			asignado.merge((Integer) fila[0], ((Number) fila[1]).doubleValue(), Double::sum);
+		}
+		for (Object[] fila : remitoItemRepository.montoAsignadoPorFactura(ids)) {
+			asignado.merge((Integer) fila[0], ((Number) fila[1]).doubleValue(), Double::sum);
+		}
+		facturas.forEach(f -> f.setMontoAsignado(redondear(asignado.getOrDefault(f.getId(), 0.0))));
 		return facturas;
 	}
 

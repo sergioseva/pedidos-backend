@@ -188,6 +188,9 @@ public class FacturaControllerTest {
 		mockMvc.perform(get("/facturas/pendientes")
 				.header("Authorization", "Bearer " + token).param("cuentaProveedorId", "1"))
 				.andExpect(jsonPath("$.length()").value(0));
+
+		mockMvc.perform(get("/facturas").header("Authorization", "Bearer " + token))
+				.andExpect(jsonPath("$[?(@.id == " + facturaId + ")].montoAsignado").value(1800.0));
 	}
 
 	@Test
