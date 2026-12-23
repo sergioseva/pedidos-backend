@@ -113,6 +113,34 @@ public class VentaItemControllerTest {
 				.andExpect(status().isBadRequest());
 	}
 
+	/** Una factura se puede asignar en tandas: la pantalla necesita cuanto tiene ya para decir cuanto falta. */
+	@Test
+	void laFacturaDiceCuantoTieneYaAsignado() throws Exception {
+		int itemA = venderDeCuentaProveedor(1);
+		int itemB = venderDeCuentaProveedor(1);
+		String f = mockMvc.perform(post("/facturas")
+				.header("Authorization", "Bearer " + token)
+				.contentType(MediaType.APPLICATION_JSON)
+				.content("{\"tipo\":\"CONSIGNACION\",\"cuentaProveedorId\":1,\"numero\":\"F-ASIG-1\",\"monto\":1100.0}"))
+				.andReturn().getResponse().getContentAsString();
+		int facturaId = ((Number) JsonPath.read(f, "$.id")).intValue();
+		String montoAsignado = "$[?(@.id == " + facturaId + ")].montoAsignado";
+
+		mockMvc.perform(get("/facturas").header("Authorization", "Bearer " + token))
+				.andExpect(jsonPath(montoAsignado).value(0.0));
+
+		// El segundo con el margen corregido al asignar: 1000 - 40% + 1000 - 50%.
+		mockMvc.perform(post("/facturas/" + facturaId + "/asignar")
+				.header("Authorization", "Bearer " + token)
+				.contentType(MediaType.APPLICATION_JSON)
+				.content("{\"items\":[{\"origen\":\"VENTA\",\"itemId\":" + itemA + "},"
+						+ "{\"origen\":\"VENTA\",\"itemId\":" + itemB + ",\"margenPct\":50.0}]}"))
+				.andExpect(status().isNoContent());
+
+		mockMvc.perform(get("/facturas").header("Authorization", "Bearer " + token))
+				.andExpect(jsonPath(montoAsignado).value(1100.0));
+	}
+
 	@Test
 	void puedePisarElMargenDeLaCuentaNuevaAlCambiarDeProveedor() throws Exception {
 		int itemId = venderDeCuentaProveedor(1);

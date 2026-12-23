@@ -183,6 +183,10 @@ Spring Batch imports semicolon-delimited CSV files from Luongo distributor. Two 
 
 Triggered via `POST /catalogos/import` multipart file upload. File upload path configured via `pedidos.luongo.path`. Chunk size: 100, skip limit: 100. `JobCompletionNotificationListener` tracks import statistics in `bt_batchstatistics` table.
 
+### Assigned amount of an invoice
+
+`Factura.montoAsignado` is transient: what the books already assigned to it add up to (till sales plus consignment sales, one grouped query each in `FacturaService.completarMontoAsignado`). Pendientes de Facturar needs it because an invoice can be assigned in more than one go. The two queries repeat the formula of `getMontoAFacturar` in `VentaItem` and `RemitoItem`; change them together.
+
 ### Gastos and Caja
 
 Every manually loaded `Gasto` requires `ga_medio_pago`, which is what subtracts it from that account in the Caja summary. Paying a COMPRA invoice also creates a `Gasto` (MERCADERIA), but that one carries `ga_factura_fa` and **no medio**: the payment already leaves Caja through the paid-invoices column, so Caja must exclude it or the same money is subtracted twice. Gastos predating V26 have neither and show in the Caja detail as "sin medio" without touching any account.
