@@ -41,6 +41,9 @@ public class ResultadoMensualService {
 	@Autowired
 	GastoRepository gastoRepository;
 
+	@Autowired
+	PosicionService posicionService;
+
 	public ResultadoMensualDTO calcular(String mes) {
 		YearMonth mesElegido = parsearMes(mes);
 		LocalDate primerDia = mesElegido.atDay(1);
@@ -69,7 +72,7 @@ public class ResultadoMensualService {
 				.mapToDouble(g -> nz(g.getMonto())).sum());
 
 		return new ResultadoMensualDTO(mesElegido.toString(), ventasMostrador, ingresoComercio,
-				margenProveedor, gastos);
+				margenProveedor, gastos, posicionService.alTerminar(mesElegido));
 	}
 
 	private YearMonth parsearMes(String mes) {

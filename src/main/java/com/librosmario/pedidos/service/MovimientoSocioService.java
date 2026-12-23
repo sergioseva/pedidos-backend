@@ -51,7 +51,15 @@ public class MovimientoSocioService {
 
 	/** Todos los socios conocidos, tengan o no movimientos: uno en cero tiene que poder elegirse igual. */
 	public List<SaldoSocioDTO> saldos() {
-		List<SaldoSocioDTO> calculados = repository.saldos();
+		return completar(repository.saldos());
+	}
+
+	/** Igual que {@link #saldos}, pero como estaban al terminar un dia. */
+	public List<SaldoSocioDTO> saldosHasta(Date hasta) {
+		return completar(repository.saldosHasta(hasta));
+	}
+
+	private List<SaldoSocioDTO> completar(List<SaldoSocioDTO> calculados) {
 		Set<String> conMovimientos = new HashSet<>();
 		List<SaldoSocioDTO> resultado = new ArrayList<>(calculados);
 		calculados.forEach(s -> conMovimientos.add(s.getSocio()));

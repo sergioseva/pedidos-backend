@@ -1,6 +1,7 @@
 package com.librosmario.pedidos.repository;
 
 import java.time.LocalDateTime;
+import java.util.Date;
 import java.util.List;
 
 import org.springframework.data.jpa.repository.JpaRepository;
@@ -31,6 +32,12 @@ public interface VentaItemRepository extends JpaRepository<VentaItem, Integer> {
 
 	/** Para no poder borrar una factura que ya tiene libros asignados. */
 	boolean existsByFacturaId(Integer facturaId);
+
+	/** Lo vendido hasta ese momento que la distribuidora todavia no habia facturado (o lo facturo despues). */
+	@Query("SELECT i FROM VentaItem i JOIN i.venta v LEFT JOIN i.factura f"
+			+ " WHERE i.cuentaProveedor IS NOT NULL AND v.fecha <= :vendidoHasta"
+			+ "   AND (f IS NULL OR f.fecha > :hasta)")
+	List<VentaItem> sinFacturarHasta(@Param("vendidoHasta") LocalDateTime vendidoHasta, @Param("hasta") Date hasta);
 
 	/** Lo ya asignado a cada factura ([facturaId, monto]), con la misma cuenta que VentaItem.getMontoAFacturar. */
 	@Query("SELECT i.factura.id, sum(coalesce(i.cantidad, 0) * coalesce(i.precio, 0D)"

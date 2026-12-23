@@ -183,6 +183,10 @@ Spring Batch imports semicolon-delimited CSV files from Luongo distributor. Two 
 
 Triggered via `POST /catalogos/import` multipart file upload. File upload path configured via `pedidos.luongo.path`. Chunk size: 100, skip limit: 100. `JobCompletionNotificationListener` tracks import statistics in `bt_batchstatistics` table.
 
+### Caja total and ganancia total
+
+`ResultadoMensualDTO.posicion` (`PosicionService`) is the sum the shop used to do by hand, as of the end of the month: `cajaTotal` = the three account balances (`SaldoCajaService`) plus what the partners hold (minus the sum of their balances — a withdrawal moved the money, it did not spend it), and `gananciaTotal` = that minus unpaid invoices (computed like "Deuda total" in Facturas) minus `sinFacturar`, supplier books sold and not invoiced yet: the shop treats them as an unpaid invoice, since the money from the sale is already in the balances. A book leaves `sinFacturar` when an invoice is **assigned** to it, so between loading an invoice and assigning its books they count twice. Paid invoices are not subtracted again: the balances already did. It includes the opening balance, so it is **not** the month's result (`resultadoNeto`). Dollars come from the last cierre and are never added to pesos. Without a starting point both totals are null.
+
 ### Assigned amount of an invoice
 
 `Factura.montoAsignado` is transient: what the books already assigned to it add up to (till sales plus consignment sales, one grouped query each in `FacturaService.completarMontoAsignado`). Pendientes de Facturar needs it because an invoice can be assigned in more than one go. The two queries repeat the formula of `getMontoAFacturar` in `VentaItem` and `RemitoItem`; change them together.

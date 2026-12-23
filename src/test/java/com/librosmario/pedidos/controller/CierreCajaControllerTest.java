@@ -211,6 +211,94 @@ public class CierreCajaControllerTest {
 				.andExpect(status().isOk());
 	}
 
+	private String resultado(String mes) throws Exception {
+		return mockMvc.perform(get("/resultadomensual")
+				.header("Authorization", "Bearer " + token).param("mes", mes))
+				.andExpect(status().isOk()).andReturn().getResponse().getContentAsString();
+	}
+
+	private void igual(double esperado, String json, String path) {
+		org.junit.jupiter.api.Assertions.assertEquals(esperado, numero(json, path), 0.001, path);
+	}
+
+	/**
+	 * La cuenta que pidio la libreria: las tres cuentas mas lo que tienen los socios, menos lo que
+	 * falta pagar. Natalia retiro 800.000 netos (los tiene ella: suman) y Gabriel puso 297.850,65
+	 * (se le deben: restan). La nota de credito suelta de data.sql baja la deuda, y lo vendido de un
+	 * proveedor que todavia no facturo cuenta como pendiente de pago.
+	 */
+	@Test
+	void cajaTotalYGananciaTotalAlTerminarElMes() throws Exception {
+		guardar("2025-11-01", 1000.0, 2000.0, 300.0, 50.0);
+		String cierre = mockMvc.perform(get("/cierrecaja")
+				.header("Authorization", "Bearer " + token).param("mes", "2025-12"))
+				.andReturn().getResponse().getContentAsString();
+		double cajaTotal = numero(cierre, "$.saldoTeorico") + 800000.0 - 297850.65;
+
+		String r = resultado("2025-12");
+		igual(numero(cierre, "$.cuentas[0].saldoFinal"), r, "$.posicion.cuentas[0].saldoFinal");
+		igual(cajaTotal, r, "$.posicion.cajaTotal");
+		igual(-31849.35, r, "$.posicion.facturasPendientes");
+		igual(cajaTotal + 31849.35 - 1100.0, r, "$.posicion.gananciaTotal");
+		igual(1100.0, r, "$.posicion.sinFacturar"); // Martin Fierro: 2 x 1000 - 45%
+		// Los dolares se muestran, pero no se suman a los pesos.
+		igual(50.0, r, "$.posicion.dolares");
+
+		// Van todos los socios, tambien los que estan en cero. En noviembre Gabriel no habia puesto nada.
+		String noviembre = resultado("2025-11");
+		igual(3, noviembre, "$.posicion.socios.length()");
+		igual(0.0, noviembre, "$.posicion.socios[0].saldo");
+		igual(-800000.0, noviembre, "$.posicion.socios[1].saldo");
+		igual(0.0, noviembre, "$.posicion.socios[2].saldo");
+	}
+
+	/** Un retiro cambia la plata de lugar, no la hace desaparecer; pagar una factura tampoco cambia la ganancia. */
+	@Test
+	void retirarOPagarUnaFacturaNoCambiaLaGananciaTotal() throws Exception {
+		guardar("2025-11-01", 1000.0, 2000.0, 300.0, 0.0);
+		String antes = resultado("2025-12");
+
+		mockMvc.perform(post("/movimientossocio").header("Authorization", "Bearer " + token)
+				.contentType(MediaType.APPLICATION_JSON)
+				.content("{\"fecha\":\"2025-12-20\",\"socio\":\"SERGIO\",\"tipo\":\"RETIRO\",\"monto\":500.0,"
+						+ "\"medioPago\":\"EFECTIVO\"}"))
+				.andExpect(status().isCreated());
+		String conRetiro = resultado("2025-12");
+		igual(numero(antes, "$.posicion.cuentas[0].saldoFinal") - 500.0, conRetiro, "$.posicion.cuentas[0].saldoFinal");
+		igual(numero(antes, "$.posicion.cajaTotal"), conRetiro, "$.posicion.cajaTotal");
+
+		String f = mockMvc.perform(post("/facturas").header("Authorization", "Bearer " + token)
+				.contentType(MediaType.APPLICATION_JSON)
+				.content("{\"tipo\":\"COMPRA\",\"cuentaProveedorId\":1,\"numero\":\"FC-POS-1\","
+						+ "\"fecha\":\"2025-12-20\",\"monto\":400.0}"))
+				.andExpect(status().isCreated()).andReturn().getResponse().getContentAsString();
+		String debiendo = resultado("2025-12");
+		double ganancia = numero(antes, "$.posicion.gananciaTotal") - 400.0;
+		igual(ganancia, debiendo, "$.posicion.gananciaTotal");
+
+		mockMvc.perform(post("/facturas/" + ((Number) com.jayway.jsonpath.JsonPath.read(f, "$.id")).intValue() + "/pagar")
+				.header("Authorization", "Bearer " + token)
+				.param("fechaPago", "2026-01-05").param("medioPago", "EFECTIVO"))
+				.andExpect(status().isNoContent());
+
+		// Pagada en enero: en diciembre se seguia debiendo, en enero ya no.
+		igual(ganancia, resultado("2025-12"), "$.posicion.gananciaTotal");
+		String enero = resultado("2026-01");
+		igual(numero(antes, "$.posicion.facturasPendientes"), enero, "$.posicion.facturasPendientes");
+		igual(ganancia, enero, "$.posicion.gananciaTotal");
+	}
+
+	/** Sin saber con cuanto se arranco, un total seria inventado. */
+	@Test
+	void sinPuntoDePartidaNoHayCajaTotalNiGananciaTotal() throws Exception {
+		mockMvc.perform(get("/resultadomensual")
+				.header("Authorization", "Bearer " + token).param("mes", "2025-12"))
+				.andExpect(jsonPath("$.posicion.conPuntoDePartida").value(false))
+				.andExpect(jsonPath("$.posicion.cajaTotal").isEmpty())
+				.andExpect(jsonPath("$.posicion.gananciaTotal").isEmpty())
+				.andExpect(jsonPath("$.posicion.facturasPendientes").isNumber());
+	}
+
 	private double numero(String json, String path) {
 		return ((Number) com.jayway.jsonpath.JsonPath.read(json, path)).doubleValue();
 	}

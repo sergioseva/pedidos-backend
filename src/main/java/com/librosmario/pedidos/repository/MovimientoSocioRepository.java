@@ -32,6 +32,11 @@ public interface MovimientoSocioRepository extends JpaRepository<MovimientoSocio
 			+ " FROM MovimientoSocio m GROUP BY m.socio ORDER BY m.socio ASC")
 	List<SaldoSocioDTO> saldos();
 
+	/** El saldo que tenia cada socio al terminar un dia: todos los tipos, igual que {@link #saldos}. */
+	@Query("SELECT new com.librosmario.pedidos.payload.SaldoSocioDTO(m.socio, SUM(m.monto))"
+			+ " FROM MovimientoSocio m WHERE m.fecha <= :hasta GROUP BY m.socio ORDER BY m.socio ASC")
+	List<SaldoSocioDTO> saldosHasta(@Param("hasta") Date hasta);
+
 	/**
 	 * Lo que retiros y aportes movieron de la caja por un medio de pago puntual, para el resumen
 	 * de Caja. Compensacion y pago por cuenta de otro socio quedan afuera: no tocan la caja (ver
