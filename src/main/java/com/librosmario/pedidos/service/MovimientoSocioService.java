@@ -2,8 +2,6 @@ package com.librosmario.pedidos.service;
 
 import java.text.ParseException;
 import java.text.SimpleDateFormat;
-import java.time.LocalDate;
-import java.time.format.DateTimeParseException;
 import java.util.ArrayList;
 import java.util.Date;
 import java.util.HashSet;
@@ -40,7 +38,7 @@ public class MovimientoSocioService {
 				desde = sdf.parse(fechaDesde);
 			}
 			if (fechaHasta != null && !fechaHasta.isEmpty()) {
-				hasta = sdf.parse(fechaHasta);
+				hasta = FechaMovimiento.finDelDia(sdf.parse(fechaHasta));
 			}
 		} catch (ParseException e) {
 			logger.error("Error parsing date", e);
@@ -81,7 +79,7 @@ public class MovimientoSocioService {
 	 */
 	public MovimientoSocio create(MovimientoSocioRequestDTO dto) {
 		MovimientoSocio movimiento = new MovimientoSocio();
-		movimiento.setFecha(parseFecha(dto.getFecha()));
+		movimiento.setFecha(FechaMovimiento.alCargar(dto.getFecha()));
 		movimiento.setSocio(dto.getSocio());
 		movimiento.setTipo(dto.getTipo());
 		movimiento.setMonto(dto.getMonto());
@@ -99,17 +97,6 @@ public class MovimientoSocioService {
 
 	private boolean esMovimientoDeCaja(String tipo) {
 		return MovimientoSocio.TIPO_RETIRO.equals(tipo) || MovimientoSocio.TIPO_APORTE.equals(tipo);
-	}
-
-	private Date parseFecha(String fecha) {
-		if (fecha == null || fecha.trim().isEmpty()) {
-			return null;
-		}
-		try {
-			return java.sql.Date.valueOf(LocalDate.parse(fecha.trim()));
-		} catch (DateTimeParseException e) {
-			throw new BadRequestException("Fecha invalida: " + fecha);
-		}
 	}
 
 	/**

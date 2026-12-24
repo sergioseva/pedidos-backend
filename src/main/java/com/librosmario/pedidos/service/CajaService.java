@@ -85,9 +85,7 @@ public class CajaService {
 				desde = sdf.parse(fechaDesde);
 			}
 			if (fechaHasta != null && !fechaHasta.isEmpty()) {
-				// Hasta el final del dia: los movimientos cargados en el dia tienen hora.
-				hasta = Date.from(sdf.parse(fechaHasta).toInstant().atZone(ZoneId.systemDefault()).toLocalDate()
-						.atTime(LocalTime.MAX).atZone(ZoneId.systemDefault()).toInstant());
+				hasta = FechaMovimiento.finDelDia(sdf.parse(fechaHasta));
 			}
 		} catch (ParseException e) {
 			logger.error("Error parsing date", e);
@@ -107,7 +105,7 @@ public class CajaService {
 	 */
 	public MovimientoCaja create(MovimientoCajaRequestDTO dto) {
 		MovimientoCaja movimiento = new MovimientoCaja();
-		movimiento.setFecha(parseFecha(dto.getFecha()));
+		movimiento.setFecha(FechaMovimiento.alCargar(dto.getFecha()));
 		movimiento.setMedioPago(dto.getMedioPago());
 		movimiento.setTipo(dto.getTipo());
 		movimiento.setMonto(dto.getMonto());
@@ -120,24 +118,6 @@ public class CajaService {
 		logger.info("MovimientoCaja '{}' creado: {} {} por {}", guardado.getId(), guardado.getTipo(),
 				guardado.getMedioPago(), guardado.getMonto());
 		return guardado;
-	}
-
-	/**
-	 * La pantalla manda solo el dia. Si es hoy, el movimiento se esta haciendo ahora y lleva esta
-	 * hora, para que el detalle lo ordene entre las ventas; de otro dia no se sabe la hora y queda
-	 * a las 00:00, en vez de inventarle la de la carga.
-	 */
-	private Date parseFecha(String fecha) {
-		if (fecha == null || fecha.trim().isEmpty()) {
-			return null;
-		}
-		try {
-			LocalDate dia = LocalDate.parse(fecha.trim());
-			LocalDateTime ahora = LocalDateTime.now();
-			return aFechaHora(dia.equals(ahora.toLocalDate()) ? ahora : dia.atStartOfDay());
-		} catch (DateTimeParseException e) {
-			throw new BadRequestException("Fecha invalida: " + fecha);
-		}
 	}
 
 	/** Sin UPDATE a proposito: ver la nota de clase de MovimientoCaja. */

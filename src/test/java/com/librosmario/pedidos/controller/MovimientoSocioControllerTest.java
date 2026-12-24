@@ -1,10 +1,19 @@
 package com.librosmario.pedidos.controller;
 
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.delete;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
+
+import java.time.Instant;
+import java.time.LocalDate;
+import java.time.ZoneId;
+import java.util.Date;
+
+import com.jayway.jsonpath.JsonPath;
 
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -18,6 +27,7 @@ import org.springframework.security.core.Authentication;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.transaction.annotation.Transactional;
 
+import com.librosmario.pedidos.repository.MovimientoSocioRepository;
 import com.librosmario.pedidos.security.JwtTokenProvider;
 
 /**
@@ -37,6 +47,9 @@ public class MovimientoSocioControllerTest {
 
 	@Autowired
 	private JwtTokenProvider tokenProvider;
+
+	@Autowired
+	private MovimientoSocioRepository repository;
 
 	private String token;
 	private String vendedorToken;
@@ -95,6 +108,54 @@ public class MovimientoSocioControllerTest {
 	void ordenaPorFechaDescendente() throws Exception {
 		mockMvc.perform(get("/movimientossocio").header("Authorization", "Bearer " + token))
 				.andExpect(jsonPath("$[0].socio").value("GABRIEL"));
+	}
+
+	/** Con 00:00 quedaba ultimo en el detalle de Caja, debajo de ventas hechas mucho antes. */
+	@Test
+	void unRetiroDeHoyLlevaLaHoraEnQueSeCarga() throws Exception {
+		mockMvc.perform(post("/ventas")
+				.header("Authorization", "Bearer " + token)
+				.contentType(MediaType.APPLICATION_JSON)
+				.content("{\"medioPago\":\"EFECTIVO\",\"items\":[{\"isbn\":\"1\",\"libro\":\"Libro\","
+						+ "\"cantidad\":1,\"precio\":1000.0}]}"))
+				.andExpect(status().isCreated());
+		Thread.sleep(5);
+		String hoy = LocalDate.now().toString();
+		Date antes = new Date();
+		int id = retirar(hoy);
+
+		Date fecha = repository.findById(id).orElseThrow().getFecha();
+		assertFalse(fecha.before(antes), "tiene que llevar la hora de la carga: " + fecha);
+		assertFalse(fecha.after(new Date()));
+		mockMvc.perform(get("/caja/detalle")
+				.header("Authorization", "Bearer " + token)
+				.param("fechaDesde", hoy).param("fechaHasta", hoy))
+				.andExpect(status().isOk())
+				.andExpect(jsonPath("$[0].origen").value("SOCIO"))
+				.andExpect(jsonPath("$[0].origenId").value(id));
+		// La pantalla de Socios tambien tiene que encontrarlo: antes cortaba a las 00:00 de "hasta".
+		mockMvc.perform(get("/movimientossocio")
+				.header("Authorization", "Bearer " + token)
+				.param("fechaDesde", hoy).param("fechaHasta", hoy))
+				.andExpect(status().isOk())
+				.andExpect(jsonPath("$[?(@.id == " + id + ")]").isNotEmpty());
+	}
+
+	/** De otro dia no se sabe la hora: no se le inventa la de la carga. */
+	@Test
+	void unRetiroDeOtroDiaQuedaSinHora() throws Exception {
+		LocalDate ayer = LocalDate.now().minusDays(1);
+		Date fecha = repository.findById(retirar(ayer.toString())).orElseThrow().getFecha();
+		assertEquals(ayer.atStartOfDay(ZoneId.systemDefault()).toInstant(), Instant.ofEpochMilli(fecha.getTime()));
+	}
+
+	private int retirar(String fecha) throws Exception {
+		return JsonPath.read(mockMvc.perform(post("/movimientossocio")
+				.header("Authorization", "Bearer " + token)
+				.contentType(MediaType.APPLICATION_JSON)
+				.content(movimientoDeCaja(fecha, "NATALIA", "RETIRO", 500.0, "EFECTIVO")))
+				.andExpect(status().isCreated())
+				.andReturn().getResponse().getContentAsString(), "$.id");
 	}
 
 	// --- Saldos ---
