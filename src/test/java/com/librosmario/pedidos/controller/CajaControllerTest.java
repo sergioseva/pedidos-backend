@@ -1,5 +1,7 @@
 package com.librosmario.pedidos.controller;
 
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.delete;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
@@ -7,7 +9,10 @@ import static org.springframework.test.web.servlet.request.MockMvcRequestBuilder
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
+import java.time.Instant;
 import java.time.LocalDate;
+import java.time.ZoneId;
+import java.util.Date;
 
 import com.jayway.jsonpath.JsonPath;
 
@@ -23,6 +28,7 @@ import org.springframework.security.core.Authentication;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.transaction.annotation.Transactional;
 
+import com.librosmario.pedidos.repository.MovimientoCajaRepository;
 import com.librosmario.pedidos.security.JwtTokenProvider;
 
 @SpringBootTest(webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT)
@@ -38,6 +44,9 @@ public class CajaControllerTest {
 
 	@Autowired
 	private JwtTokenProvider tokenProvider;
+
+	@Autowired
+	private MovimientoCajaRepository repository;
 
 	private String token;
 	/** Solo ROLE_USER (sin admin ni contable): tiene que quedar afuera de todo Contabilidad. */
@@ -74,6 +83,54 @@ public class CajaControllerTest {
 				.andExpect(status().isCreated())
 				.andExpect(jsonPath("$.monto").value(1000.0))
 				.andExpect(jsonPath("$.id").isNumber());
+	}
+
+	/** Con 00:00 quedaba ultimo en el detalle, debajo de ventas hechas mucho antes. */
+	@Test
+	void unMovimientoDeHoyLlevaLaHoraEnQueSeCarga() throws Exception {
+		mockMvc.perform(post("/ventas")
+				.header("Authorization", "Bearer " + token)
+				.contentType(MediaType.APPLICATION_JSON)
+				.content("{\"medioPago\":\"EFECTIVO\",\"items\":[{\"isbn\":\"1\",\"libro\":\"Libro\","
+						+ "\"cantidad\":1,\"precio\":1000.0}]}"))
+				.andExpect(status().isCreated());
+		Thread.sleep(5);
+		String hoy = LocalDate.now().toString();
+		Date antes = new Date();
+		int id = crear(hoy);
+
+		Date fecha = repository.findById(id).orElseThrow().getFecha();
+		assertFalse(fecha.before(antes), "tiene que llevar la hora de la carga: " + fecha);
+		assertFalse(fecha.after(new Date()));
+		mockMvc.perform(get("/caja/detalle")
+				.header("Authorization", "Bearer " + token)
+				.param("fechaDesde", hoy).param("fechaHasta", hoy))
+				.andExpect(status().isOk())
+				.andExpect(jsonPath("$[0].origen").value("MANUAL"))
+				.andExpect(jsonPath("$[0].origenId").value(id));
+		// La lista para borrar tambien tiene que encontrarlo: antes cortaba a las 00:00 de "hasta".
+		mockMvc.perform(get("/caja")
+				.header("Authorization", "Bearer " + token)
+				.param("fechaDesde", hoy).param("fechaHasta", hoy))
+				.andExpect(status().isOk())
+				.andExpect(jsonPath("$[?(@.id == " + id + ")]").isNotEmpty());
+	}
+
+	/** De otro dia no se sabe la hora: no se le inventa la de la carga. */
+	@Test
+	void unMovimientoDeOtroDiaQuedaSinHora() throws Exception {
+		LocalDate ayer = LocalDate.now().minusDays(1);
+		Date fecha = repository.findById(crear(ayer.toString())).orElseThrow().getFecha();
+		assertEquals(ayer.atStartOfDay(ZoneId.systemDefault()).toInstant(), Instant.ofEpochMilli(fecha.getTime()));
+	}
+
+	private int crear(String fecha) throws Exception {
+		return JsonPath.read(mockMvc.perform(post("/caja")
+				.header("Authorization", "Bearer " + token)
+				.contentType(MediaType.APPLICATION_JSON)
+				.content(movimiento(fecha, "EFECTIVO", "EGRESO", 500.0)))
+				.andExpect(status().isCreated())
+				.andReturn().getResponse().getContentAsString(), "$.id");
 	}
 
 	/** El operador siempre carga un monto positivo; el signo lo pone el tipo. */

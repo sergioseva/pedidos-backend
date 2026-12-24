@@ -85,7 +85,9 @@ public class CajaService {
 				desde = sdf.parse(fechaDesde);
 			}
 			if (fechaHasta != null && !fechaHasta.isEmpty()) {
-				hasta = sdf.parse(fechaHasta);
+				// Hasta el final del dia: los movimientos cargados en el dia tienen hora.
+				hasta = Date.from(sdf.parse(fechaHasta).toInstant().atZone(ZoneId.systemDefault()).toLocalDate()
+						.atTime(LocalTime.MAX).atZone(ZoneId.systemDefault()).toInstant());
 			}
 		} catch (ParseException e) {
 			logger.error("Error parsing date", e);
@@ -120,12 +122,19 @@ public class CajaService {
 		return guardado;
 	}
 
+	/**
+	 * La pantalla manda solo el dia. Si es hoy, el movimiento se esta haciendo ahora y lleva esta
+	 * hora, para que el detalle lo ordene entre las ventas; de otro dia no se sabe la hora y queda
+	 * a las 00:00, en vez de inventarle la de la carga.
+	 */
 	private Date parseFecha(String fecha) {
 		if (fecha == null || fecha.trim().isEmpty()) {
 			return null;
 		}
 		try {
-			return aFecha(LocalDate.parse(fecha.trim()));
+			LocalDate dia = LocalDate.parse(fecha.trim());
+			LocalDateTime ahora = LocalDateTime.now();
+			return aFechaHora(dia.equals(ahora.toLocalDate()) ? ahora : dia.atStartOfDay());
 		} catch (DateTimeParseException e) {
 			throw new BadRequestException("Fecha invalida: " + fecha);
 		}
@@ -182,7 +191,7 @@ public class CajaService {
 					periodo.hastaManual)) + nz(facturaRepository.totalNotasCreditoPorMedio(medio,
 					periodo.desdeManual, periodo.hastaManual)));
 			// Negativo igual que facturas. ga_fecha es DATETIME, asi que va con los limites de dia
-			// completo del recibo y no con los de mc_fecha.
+			// completo.
 			double gastos = redondear(-nz(gastoRepository.totalPorMedio(medio, periodo.desdeRecibo,
 					periodo.hastaRecibo)));
 			resultado.add(new ResumenCajaDTO(medio, ventas, senias, consignacion, socios, manual, facturas, gastos,
@@ -290,7 +299,7 @@ public class CajaService {
 		// tiene que caer en exactamente un periodo, o se pierde de todos.
 		periodo.desdeManual = Date.from(primerDia.atStartOfDay(ZoneId.systemDefault()).toInstant());
 		periodo.hastaManual = Date.from(LocalDateTime.of(ultimoDia, LocalTime.MAX).atZone(ZoneId.systemDefault()).toInstant());
-		// rc_fecha es un timestamp (cuando se cobro de verdad), no una fecha sola como mc_fecha:
+		// rc_fecha es un timestamp (cuando se cobro de verdad), no una fecha sola:
 		// el limite de arriba de dia tiene que llegar hasta el final del dia, no quedarse a medianoche.
 		periodo.desdeRecibo = Date.from(primerDia.atStartOfDay(ZoneId.systemDefault()).toInstant());
 		periodo.hastaRecibo = Date.from(LocalDateTime.of(ultimoDia, LocalTime.MAX).atZone(ZoneId.systemDefault()).toInstant());
@@ -317,11 +326,6 @@ public class CajaService {
 		} catch (DateTimeParseException e) {
 			throw new BadRequestException("Fecha invalida: '" + fecha + "'. Formato esperado yyyy-MM-dd");
 		}
-	}
-
-	/** mc_fecha es DATE (sin hora), asi que no hace falta ningun ajuste de fin de dia aca. */
-	private Date aFecha(LocalDate fecha) {
-		return java.sql.Date.valueOf(fecha);
 	}
 
 	private double nz(Double valor) {
