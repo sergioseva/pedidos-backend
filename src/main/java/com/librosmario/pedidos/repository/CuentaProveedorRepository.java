@@ -35,6 +35,10 @@ public interface CuentaProveedorRepository extends JpaRepository<CuentaProveedor
 	 * a la misma cuenta en un solo FROM multiplicaria las filas (una por cada combinacion
 	 * VentaItem x RemitoItem) e inflaria las sumas. Sin JOIN no hace falta GROUP BY tampoco: cada
 	 * fila de CuentaProveedor ya es unica.
+	 *
+	 * El ultimo valor son las facturas sin pagar menos las notas de credito, salvo las aplicadas a
+	 * una factura ya pagada: esas ya se descontaron de aquel pago. Es la misma cuenta que
+	 * PosicionService.facturasPendientes y que "Deuda total" en Facturas: cambiar las tres juntas.
 	 */
 	@Query("SELECT new com.librosmario.pedidos.payload.ResumenCuentaProveedorDTO("
 			+ "  c.id, d.descripcion, c.titular, c.margen,"
@@ -47,7 +51,13 @@ public interface CuentaProveedorRepository extends JpaRepository<CuentaProveedor
 			+ "            WHERE i.cuentaProveedor = c AND i.factura IS NULL), 0D)"
 			+ "  + coalesce((SELECT sum(ri.ri_cantidad * coalesce(ri.ri_precio_actual, ri.ri_precio) * (100 - coalesce(ri.margenPct, 0)) / 100) FROM RemitoItem ri"
 			+ "              WHERE ri.cuentaProveedor = c AND ri.factura IS NULL"
-			+ "                AND ri.ri_remito_re.re_tipo = 'VENTA_CONSIGNACION'), 0D))"
+			+ "                AND ri.ri_remito_re.re_tipo = 'VENTA_CONSIGNACION'), 0D),"
+			+ "  coalesce((SELECT sum(f.monto) FROM Factura f"
+			+ "            WHERE f.cuentaProveedor = c AND f.notaCredito = false AND f.pagada = false), 0D)"
+			+ "  - coalesce((SELECT sum(nc.monto) FROM Factura nc"
+			+ "              WHERE nc.cuentaProveedor = c AND nc.notaCredito = true"
+			+ "                AND (nc.aplicadaAFacturaId IS NULL OR EXISTS (SELECT p.id FROM Factura p"
+			+ "                     WHERE p.id = nc.aplicadaAFacturaId AND p.pagada = false))), 0D))"
 			+ " FROM CuentaProveedor c"
 			+ " JOIN c.distribuidora d"
 			+ " ORDER BY d.descripcion ASC, c.titular ASC")

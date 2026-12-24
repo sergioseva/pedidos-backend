@@ -189,6 +189,8 @@ Triggered via `POST /catalogos/import` multipart file upload. File upload path c
 
 ### Assigned amount of an invoice
 
+`GET /cuentasproveedor/pendiente` also returns `facturasSinPagar` (unpaid invoices minus credit notes, except notes applied to an invoice already paid) and `deudaTotal` (that plus `montoPendiente`). The rule is written three times — there, `PosicionService.facturasPendientes`, and `deudaTotal` in the frontend's Facturas screen; change them together.
+
 `Factura.montoAsignado` is transient: what the books already assigned to it add up to (till sales plus consignment sales, one grouped query each in `FacturaService.completarMontoAsignado`). Pendientes de Facturar needs it because an invoice can be assigned in more than one go. The two queries repeat the formula of `getMontoAFacturar` in `VentaItem` and `RemitoItem`; change them together.
 
 ### Gastos and Caja

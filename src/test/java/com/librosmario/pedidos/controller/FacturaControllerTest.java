@@ -907,6 +907,43 @@ public class FacturaControllerTest {
 				+ "\",\"fecha\":\"2025-12-01\",\"monto\":" + monto + ",\"notaCredito\":true}");
 	}
 
+	/**
+	 * El caso de Gabriel: el resumen por cuenta suma lo facturado sin pagar (menos las notas que
+	 * todavia descuentan) y lo vendido sin facturar. Una nota aplicada a una factura ya pagada no
+	 * vuelve a descontar.
+	 */
+	@Test
+	void elResumenPorCuentaSumaFacturasSinPagarYLoQueFaltaFacturar() throws Exception {
+		int pagada = crear(facturaDeCompra(1, "PAGADA", 1000.0));
+		aplicar(notaDeCredito(1, "NC-PAGADA", 100.0), pagada);
+		pagar(pagada, "2025-12-10");
+		int pendiente = crear(facturaDeCompra(1, "POLI", 221200.0));
+		notaDeCredito(1, "NC-SUELTA", 17485.0);
+		venderDeCuentaProveedor(1, 1, 1000.0);
+
+		resumenDeLaCuenta1(203715.0, 600.0, 204315.0);
+		// Aplicada a una factura todavia pendiente, descuenta igual que suelta.
+		aplicar(notaDeCredito(1, "NC-APLICADA", 15.0), pendiente);
+		resumenDeLaCuenta1(203700.0, 600.0, 204300.0);
+		// Las facturas de una cuenta no se mezclan con las de otra.
+		mockMvc.perform(get("/cuentasproveedor/pendiente").header("Authorization", "Bearer " + token))
+				.andExpect(jsonPath("$[?(@.id == 2)].facturasSinPagar").value(0.0));
+	}
+
+	private void aplicar(int notaId, int facturaId) throws Exception {
+		mockMvc.perform(post("/facturas/" + notaId + "/aplicar")
+				.header("Authorization", "Bearer " + token).param("facturaId", String.valueOf(facturaId)))
+				.andExpect(status().isOk());
+	}
+
+	private void resumenDeLaCuenta1(double facturas, double pendiente, double total) throws Exception {
+		mockMvc.perform(get("/cuentasproveedor/pendiente").header("Authorization", "Bearer " + token))
+				.andExpect(status().isOk())
+				.andExpect(jsonPath("$[?(@.id == 1)].facturasSinPagar").value(facturas))
+				.andExpect(jsonPath("$[?(@.id == 1)].montoPendiente").value(pendiente))
+				.andExpect(jsonPath("$[?(@.id == 1)].deudaTotal").value(total));
+	}
+
 	private void pagar(int facturaId, String fecha) throws Exception {
 		mockMvc.perform(post("/facturas/" + facturaId + "/pagar")
 				.header("Authorization", "Bearer " + token)
